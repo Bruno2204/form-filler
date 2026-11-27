@@ -176,12 +176,16 @@ const CONTACT_TAGS = [
 // como aparecen). El matching contra el DOM normaliza ambos lados
 // (normalizeLabel en content/utils.js), así que si el form escribe
 // "Prospeccion IA" el match sigue funcionando.
+// Ordenadas alfabéticamente (sin distinguir mayúsculas ni tildes): es el
+// orden en que se muestran en el `<select>` del panel.
 const CONTACT_TAG_OPTIONS = [
+  'Abandono Google',
+  'Abandono Meta',
   'Adición Pospago',
   'AI Pospago',
   'BOTÓN FLOTANTE ESIM',
-  'Competitors V2',
   'Competitors Pospago Integral',
+  'Competitors V2',
   'Dayparting Pospago Integral',
   'DN BOTÓN FLOTANTE',
   'DN PMAX',
@@ -198,15 +202,15 @@ const CONTACT_TAG_OPTIONS = [
   'Globant Meta',
   'GOOGLE AMPLIA ABT PB',
   'GOOGLE AT&T ABT CONQUER',
-  'GOOGLE MOVISTAR ABT BRAND',
+  'Google banner Pro 11',
   'GOOGLE CDMX ABT CATEGORY',
   'Google eSIM',
-  'Google banner Pro 11',
   'GOOGLE EXACTA ABT PB',
-  'Google RMK Pro 11',
   'GOOGLE EXACTA RMKT PB',
+  'GOOGLE MOVISTAR ABT BRAND',
   'GOOGLE MOVISTAR RMKT BRAND',
   'GOOGLE PMAX',
+  'Google RMK Pro 11',
   'LKL WSP Pospago Integral',
   'NUEVO - MOVISTAR RMKT BRND',
   'Orgánico PosPago',
@@ -214,6 +218,10 @@ const CONTACT_TAG_OPTIONS = [
   'Plan Pro 13 RMK',
   'Prepago Organico',
   'Prospecting Pospago Integral',
+  'Reaperturas GOOGLE',
+  'Reaperturas META',
+  'Telefónica',
+  'TREBBEL',
   'Volumen Pospago Integral',
 ];
 
@@ -227,21 +235,25 @@ const CONTACT_TAG_OPTIONS = [
 // Nota: "Reapertura" a secas es una etiqueta DISTINTA de las variantes
 // "Reapertura_*" / "Reapertura_*" (Reapertura_Caido, Reapertura_Nip, …).
 // La que se usa siempre es la simple.
+// Orden alfabético (sin distinguir mayúsculas ni tildes) para ubicar rápido
+// una etiqueta al comparar contra el form.
 const FORM_TAGS = [
+  'Abandono Google',
+  'Abandono Meta',
   'Adición Pospago',
   'ADQUISITION',
   'ADQUISITION B Pospago',
   'ADQUISITION Pospago',
-  'AI Pospago',
   'Afiliado ActualS 4',
+  'AI Pospago',
   'Amazon',
   'BOTÓN FLOTANTE ESIM',
   'CCN 3',
   'CCN 4',
   'CCN B',
-  'Concentra 5',
-  'Competitors V2',
   'Competitors Pospago Integral',
+  'Competitors V2',
+  'Concentra 5',
   'Dayparting Pospago Integral',
   'DIBBI-Meta',
   'DN BOTÓN FLOTANTE',
@@ -259,27 +271,27 @@ const FORM_TAGS = [
   'Globant Meta',
   'GOOGLE AMPLIA ABT PB',
   'GOOGLE AT&T ABT CONQUER',
-  'GOOGLE MOVISTAR ABT BRAND',
+  'Google banner Pro 11',
   'GOOGLE CDMX ABT CATEGORY',
   'Google eSIM',
-  'Google banner Pro 11',
   'GOOGLE EXACTA ABT PB',
-  'Google RMK Pro 11',
   'GOOGLE EXACTA RMKT PB',
+  'GOOGLE MOVISTAR ABT BRAND',
   'GOOGLE MOVISTAR RMKT BRAND',
   'Google plan 16',
   'Google Plan 20',
   'Google Plan 30',
   'GOOGLE PMAX',
+  'Google RMK Pro 11',
   'HAVAS',
   'KW Brand ABT Autogestión +WSP',
   'LKL WSP Pospago Integral',
-  'Meta Pospago Dispositivo',
   'Meta plan 16',
+  'Meta Pospago Dispositivo',
   'NUEVO - MOVISTAR RMKT BRND',
   'Nuevo SEM - 4',
-  'Orgánico PosPago',
   'Orgánico META pospago',
+  'Orgánico PosPago',
   'Orgánico PosPago Pop up',
   'Piloto CAPI B Integral',
   'Plan Pro 13 RMK',
@@ -287,30 +299,30 @@ const FORM_TAGS = [
   'Prepago Google',
   'Prepago Mailing',
   'Prepago Organico',
+  'Propuestas Pospago',
   'Prospección IA',
   'Prospecting Pospago Integral',
-  'Propuestas Pospago',
   'Reapertura',
-  'Reapertura_Caido',
-  'RMK Pospago',
   'Reapertura Abandono',
   'Reapertura Cancelados',
-  'Reapertura_Calificado',
-  'Reaperturas GOOGLE',
   'Reapertura llamada',
-  'Reapertura_ProspectoCP',
+  'Reapertura Referidos',
+  'Reapertura_Caido',
+  'Reapertura_Calificado',
+  'Reapertura_esim',
+  'Reapertura_Nip',
   'Reapertura_NoContesta',
   'Reapertura_Prospecto',
   'Reapertura_Prospecto_cac',
+  'Reapertura_Prospecto_CURP/RFC',
+  'Reapertura_ProspectoCP',
+  'Reapertura_Rechazo_NIP',
+  'Reaperturas GOOGLE',
   'Reaperturas META',
-  'Reapertura_Nip',
-  'Reapertura_esim',
   'Recupero Prospecto CAC',
   'Recupero Prospecto ESIM',
-  'Reapertura Referidos',
-  'Reapertura_Rechazo_NIP',
-  'Reapertura_Prospecto_CURP/RFC',
   'Recupero Trebbel',
+  'RMK Pospago',
   'Telefónica',
   'TREBBEL',
   'Volumen Pospago',
@@ -691,9 +703,11 @@ function getFieldOverrides() {
     dnChat: valueOf('input-chat-dn'),
     eid: valueOf('input-eid'),
     etiquetas: getSelectedTags(),
-    // La etiqueta del dropdown viaja APARTE de `etiquetas`: el form la
-    // recibe en un dropdown distinto ("¿Línea telefónica a la que se
-    // comunica?"), no en las casillas de "Etiquetas del contacto".
+    // La etiqueta del dropdown viaja en DOS lugares a propósito:
+    //   1. dentro de `etiquetas` (casillas "Etiquetas del contacto", vía
+    //      getSelectedTags()), y
+    //   2. acá, para el dropdown "¿Línea telefónica a la que se comunica?".
+    // El form las pide seleccionadas en los dos lados.
     etiquetaDropdown: getDropdownTag(),
   };
 }
@@ -701,6 +715,12 @@ function getFieldOverrides() {
 // Etiquetas de contacto marcadas por el operador.
 // Son dos fuentes: los checkboxes frecuentes (Reapertura, Prospección IA)
 // y la etiqueta elegida en el dropdown (una sola). Se combinan sin duplicados.
+//
+// IMPORTANTE: la etiqueta del dropdown se manda DOS VECES al form, a propósito:
+//   1. en las casillas "Etiquetas del contacto" (este array), y
+//   2. en el dropdown "¿Línea telefónica a la que se comunica?"
+//      (etiquetaDropdown, ver getFieldOverrides).
+// El form las pide en los dos lados; no es un bug.
 function getSelectedTags() {
   const checked = CONTACT_TAGS.filter((tag) => {
     const el = document.getElementById(tag.id);

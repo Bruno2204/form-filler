@@ -4,6 +4,8 @@ import { findBestOption, optionMatchScore } from '../content/utils.js';
 // Catálogo REAL del dropdown "¿Línea telefónica a la que se comunica?"
 // (Pág 1 del form), extraído del HTML que comparti�� el usuario.
 const DROPDOWN_TAGS = [
+  'Abandono Google',
+  'Abandono Meta',
   'Adición Pospago',
   'ADQUISITION',
   'ADQUISITION B Pospago',
@@ -69,13 +71,16 @@ const DROPDOWN_TAGS = [
   'Volumen Pospago Integral',
 ];
 
-// Las opciones del dropdown del panel (las 38 que elige el operador).
+// Las opciones del dropdown del panel (las 44 que elige el operador),
+// en el mismo orden alfabético que CONTACT_TAG_OPTIONS.
 const PANEL_TAGS = [
+  'Abandono Google',
+  'Abandono Meta',
   'Adición Pospago',
   'AI Pospago',
   'BOTÓN FLOTANTE ESIM',
-  'Competitors V2',
   'Competitors Pospago Integral',
+  'Competitors V2',
   'Dayparting Pospago Integral',
   'DN BOTÓN FLOTANTE',
   'DN PMAX',
@@ -92,15 +97,15 @@ const PANEL_TAGS = [
   'Globant Meta',
   'GOOGLE AMPLIA ABT PB',
   'GOOGLE AT&T ABT CONQUER',
-  'GOOGLE MOVISTAR ABT BRAND',
+  'Google banner Pro 11',
   'GOOGLE CDMX ABT CATEGORY',
   'Google eSIM',
-  'Google banner Pro 11',
   'GOOGLE EXACTA ABT PB',
-  'Google RMK Pro 11',
   'GOOGLE EXACTA RMKT PB',
+  'GOOGLE MOVISTAR ABT BRAND',
   'GOOGLE MOVISTAR RMKT BRAND',
   'GOOGLE PMAX',
+  'Google RMK Pro 11',
   'LKL WSP Pospago Integral',
   'NUEVO - MOVISTAR RMKT BRND',
   'Orgánico PosPago',
@@ -108,6 +113,10 @@ const PANEL_TAGS = [
   'Plan Pro 13 RMK',
   'Prepago Organico',
   'Prospecting Pospago Integral',
+  'Reaperturas GOOGLE',
+  'Reaperturas META',
+  'Telefónica',
+  'TREBBEL',
   'Volumen Pospago Integral',
 ];
 

@@ -232,16 +232,37 @@ describe('CONTACT_TAG_OPTIONS', () => {
     expect(CONTACT_TAG_OPTIONS).toContain('Plan Pro 13 RMK');
   });
 
+  it('incluye Abandono, Reaperturas (plural), Telefónica y TREBBEL', () => {
+    expect(CONTACT_TAG_OPTIONS).toContain('Abandono Google');
+    expect(CONTACT_TAG_OPTIONS).toContain('Abandono Meta');
+    expect(CONTACT_TAG_OPTIONS).toContain('Reaperturas META');
+    expect(CONTACT_TAG_OPTIONS).toContain('Reaperturas GOOGLE');
+    expect(CONTACT_TAG_OPTIONS).toContain('Telefónica');
+    expect(CONTACT_TAG_OPTIONS).toContain('TREBBEL');
+  });
+
   it('no incluye las etiquetas que ya son checkboxes (Reapertura / Prospección IA)', () => {
     // Duplicarlas sería ruido: el checkbox ya las cubre.
     expect(CONTACT_TAG_OPTIONS).not.toContain('Reapertura');
     expect(CONTACT_TAG_OPTIONS).not.toContain('Prospección IA');
   });
 
-  it('no incluye variantes de Reapertura (solo la simple)', () => {
+  it('no incluye las variantes con guion bajo de Reapertura', () => {
+    // "Reaperturas META" y "Reaperturas GOOGLE" sí van en el dropdown;
+    // las variantes Reapertura_* no se ofrecen.
     expect(
-      CONTACT_TAG_OPTIONS.filter((tag) => tag.startsWith('Reapertura')),
+      CONTACT_TAG_OPTIONS.filter((tag) => tag.startsWith('Reapertura_')),
     ).toEqual([]);
+  });
+
+  it('está ordenado alfabéticamente (sin distinguir mayúsculas ni tildes)', () => {
+    const sorted = [...CONTACT_TAG_OPTIONS].sort((a, b) => {
+      const na = normalizeTagLabel(a);
+      const nb = normalizeTagLabel(b);
+      if (na === nb) return 0;
+      return na < nb ? -1 : 1;
+    });
+    expect(CONTACT_TAG_OPTIONS).toEqual(sorted);
   });
 
   it('todas las opciones existen en el catálogo completo del form', () => {
@@ -272,6 +293,16 @@ describe('FORM_TAGS', () => {
 
   it('no tiene etiquetas duplicadas', () => {
     expect(new Set(FORM_TAGS).size).toBe(FORM_TAGS.length);
+  });
+
+  it('está ordenado alfabéticamente (sin distinguir mayúsculas ni tildes)', () => {
+    const sorted = [...FORM_TAGS].sort((a, b) => {
+      const na = normalizeTagLabel(a);
+      const nb = normalizeTagLabel(b);
+      if (na === nb) return 0;
+      return na < nb ? -1 : 1;
+    });
+    expect(FORM_TAGS).toEqual(sorted);
   });
 });
 
