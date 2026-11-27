@@ -738,6 +738,53 @@ describe('validateRequiredData', () => {
         const result = validateRequiredData(data, 'POS_ESIM');
         expect(result.missing).toContain('email');
       });
+
+      it('normalized but structurally invalid email → missing', () => {
+        const data = validData('POS_ESIM', {
+          email: 'user@mail',
+          emailValid: false,
+        });
+        const result = validateRequiredData(data, 'POS_ESIM');
+        expect(result.missing).toContain('email');
+      });
+
+      it('email with forbidden special chars → missing', () => {
+        const data = validData('POS_ESIM', {
+          email: 'ana#tag@mail.com',
+          emailValid: false,
+          emailInvalidChars: ['#'],
+        });
+        const result = validateRequiredData(data, 'POS_ESIM');
+        expect(result.missing).toContain('email');
+      });
+
+      it('eSIM with non-Gmail/iCloud domain → missing', () => {
+        const data = validData('POS_ESIM', {
+          email: 'ana@hotmail.com',
+          emailAllowedForEsim: false,
+        });
+        const result = validateRequiredData(data, 'POS_ESIM');
+        expect(result.missing).toContain('email');
+      });
+
+      it('eSIM with Gmail → valid', () => {
+        const data = validData('LN_ESIM', {
+          email: 'ana@gmail.com',
+          emailAllowedForEsim: true,
+        });
+        const result = validateRequiredData(data, 'LN_ESIM');
+        expect(result.missing).not.toContain('email');
+      });
+
+      it('CAC product is not restricted to Gmail/iCloud', () => {
+        const data = validData('POS_CAC', {
+          email: 'ana@hotmail.com',
+          esEsim: false,
+          emailAllowedForEsim: false,
+        });
+        const result = validateRequiredData(data, 'POS_CAC');
+        expect(result.missing).not.toContain('email');
+      });
     });
   });
 });
@@ -778,6 +825,33 @@ describe('getMissingFieldLabel', () => {
     const d = { email: 'user@example...' };
     const label = getMissingFieldLabel('email', d);
     expect(label).toBe(`${FIELD_LABELS.email} (no debe terminar en "...")`);
+  });
+
+  it('email with forbidden special chars → lists them', () => {
+    const d = { email: 'ana#tag@mail.com', emailInvalidChars: ['#'] };
+    const label = getMissingFieldLabel('email', d);
+    expect(label).toBe(`${FIELD_LABELS.email} (caracteres no permitidos: #)`);
+  });
+
+  it('email with invalid structure → appends formato inválido', () => {
+    const d = { email: 'user@mail', emailValid: false };
+    const label = getMissingFieldLabel('email', d);
+    expect(label).toBe(
+      `${FIELD_LABELS.email} (formato inválido: usuario@dominio.com)`,
+    );
+  });
+
+  it('eSIM email outside Gmail/iCloud → appends the restriction', () => {
+    const d = {
+      email: 'ana@hotmail.com',
+      emailValid: true,
+      esEsim: true,
+      emailAllowedForEsim: false,
+    };
+    const label = getMissingFieldLabel('email', d);
+    expect(label).toBe(
+      `${FIELD_LABELS.email} (para eSIM debe ser Gmail o iCloud)`,
+    );
   });
 
   it('email empty → returns plain label (no contextual hint)', () => {

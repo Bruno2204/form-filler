@@ -433,6 +433,22 @@
         font-weight: 500;
       }
 
+      .validation-info {
+        font-size: 11px;
+        color: var(--primary);
+        margin-top: 4px;
+        display: none;
+        font-weight: 500;
+      }
+
+      .validation-warn {
+        font-size: 11px;
+        color: #b06000;
+        margin-top: 4px;
+        display: none;
+        font-weight: 500;
+      }
+
       /* --- Botones de Acción (Form Rellenado) --- */
       .action-section {
         border-top: 1px solid var(--gray-border);
@@ -763,6 +779,9 @@
           <div class="validation-alert" id="phone-alert-same">
             ⚠ El DN a portar y el DN adicional deben ser diferentes.
           </div>
+          <div class="validation-alert" id="email-alert"></div>
+          <div class="validation-info" id="email-info"></div>
+          <div class="validation-warn" id="email-warn"></div>
         </div>
 
         <!-- 2. Datos de CURP / Personales -->

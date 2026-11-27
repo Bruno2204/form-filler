@@ -173,7 +173,8 @@ beforeAll(async () => {
   globalThis.parseDireccionField = parser.parseDireccionField;
   globalThis.isEsimProduct = parser.isEsimProduct;
 
-  await import('../popup.js');
+  const popup = await import('../popup.js');
+  globalThis.validateEmail = popup.validateEmail;
 });
 
 afterAll(() => {
@@ -219,6 +220,22 @@ describe('render del helper', () => {
     expect(report).toContain('9 dígitos');
     expect(report).toContain('12345');
     expect(report).toContain('correo inválido');
+  });
+
+  it('muestra el correo sin acentos y avisa del cambio', () => {
+    typeInto('input-helper-linea', '5512345678\n1234\nAdrián@gmail.com');
+
+    const report = el('helper-linea-report').innerHTML;
+    expect(report).toContain('adrian@gmail.com');
+    expect(report).toContain('se quitaron los acentos');
+  });
+
+  it('marca el correo con caracteres especiales como problema', () => {
+    typeInto('input-helper-linea', '5512345678\n1234\nana#tag@mail.com');
+
+    const report = el('helper-linea-report').innerHTML;
+    expect(report).toContain('caracteres no permitidos');
+    expect(report).toContain('#');
   });
 
   it('arma el nombre completo desde el bloque de la CURP', () => {
@@ -300,6 +317,92 @@ describe('mensajes de chat', () => {
 
     expect(el('helper-nombres-result').textContent).not.toContain('Bien,');
     expect(el('status').textContent).toContain('nombre');
+  });
+});
+
+describe('aviso del correo en el panel', () => {
+  it('avisa cuando se quitaron los acentos', () => {
+    globalThis.validateEmail({
+      email: 'adrian@gmail.com',
+      emailHadAccents: true,
+      emailInvalidChars: [],
+      emailValid: true,
+    });
+
+    expect(el('email-info').style.display).toBe('block');
+    expect(el('email-info').textContent).toContain('adrian@gmail.com');
+    expect(el('email-alert').style.display).toBe('none');
+  });
+
+  it('marca error cuando hay caracteres especiales', () => {
+    globalThis.validateEmail({
+      email: 'ana#tag@mail.com',
+      emailHadAccents: false,
+      emailInvalidChars: ['#'],
+      emailValid: false,
+    });
+
+    expect(el('email-alert').style.display).toBe('block');
+    expect(el('email-alert').textContent).toContain('caracteres no permitidos');
+    expect(el('email-alert').textContent).toContain('#');
+    expect(el('email-info').style.display).toBe('none');
+  });
+
+  it('marca error cuando la estructura es inválida', () => {
+    globalThis.validateEmail({
+      email: 'user@mail',
+      emailHadAccents: false,
+      emailInvalidChars: [],
+      emailValid: false,
+    });
+
+    expect(el('email-alert').style.display).toBe('block');
+    expect(el('email-alert').textContent).toContain('formato válido');
+  });
+
+  it('avisa cuando el correo lleva ñ, sin bloquear', () => {
+    globalThis.validateEmail({
+      email: 'muñoz@gmail.com',
+      emailHadAccents: false,
+      emailHasEnie: true,
+      emailInvalidChars: [],
+      emailValid: true,
+      esEsim: true,
+      emailAllowedForEsim: true,
+    });
+
+    expect(el('email-warn').style.display).toBe('block');
+    expect(el('email-warn').textContent).toContain('ñ');
+    expect(el('email-alert').style.display).toBe('none');
+  });
+
+  it('marca error cuando el eSIM no es Gmail/iCloud', () => {
+    globalThis.validateEmail({
+      email: 'ana@hotmail.com',
+      emailHadAccents: false,
+      emailHasEnie: false,
+      emailInvalidChars: [],
+      emailValid: true,
+      esEsim: true,
+      emailAllowedForEsim: false,
+    });
+
+    expect(el('email-alert').style.display).toBe('block');
+    expect(el('email-alert').textContent).toContain('Gmail o iCloud');
+  });
+
+  it('no aplica la restricción de Gmail/iCloud a productos CAC', () => {
+    globalThis.validateEmail({
+      email: 'ana@hotmail.com',
+      emailHadAccents: false,
+      emailHasEnie: false,
+      emailInvalidChars: [],
+      emailValid: true,
+      esEsim: false,
+      emailAllowedForEsim: false,
+    });
+
+    expect(el('email-alert').style.display).toBe('none');
   });
 });
 

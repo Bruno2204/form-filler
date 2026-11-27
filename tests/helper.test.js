@@ -9,8 +9,15 @@ import {
   parseDateValue,
   defaultFvcDate,
   helperDigits,
+  helperNormalizeEmail,
+  helperIsEmailValid,
 } from '../helper.js';
-import { parseLineaField, cleanPhone } from '../parser.js';
+import {
+  parseLineaField,
+  cleanPhone,
+  normalizeEmail,
+  isEmailValid,
+} from '../parser.js';
 
 // Fechas de referencia (hora local):
 //   01/11/2026 → domingo
@@ -101,6 +108,36 @@ describe('validateLineaData', () => {
     expect(check.detail).toContain('inválido');
   });
 
+  it('quita los acentos del correo y lo avisa', () => {
+    const result = validateLineaData('5512345678\n1234\nAdrián@gmail.com');
+
+    const check = checkOf(result, 'email');
+    expect(check.status).toBe('ok');
+    expect(check.detail).toContain('adrian@gmail.com');
+    expect(check.detail).toContain('acentos');
+    expect(result.values.email).toBe('adrian@gmail.com');
+  });
+
+  it('deja pasar la ñ y avisa que se verifique', () => {
+    const result = validateLineaData('5512345678\n1234\nMuñoz@Gmail.com');
+
+    const check = checkOf(result, 'email');
+    expect(check.status).toBe('ok');
+    expect(check.detail).toContain('muñoz@gmail.com');
+    expect(check.detail).toContain('contiene ñ');
+    expect(result.values.email).toBe('muñoz@gmail.com');
+  });
+
+  it('marca inválido un correo con caracteres especiales no permitidos', () => {
+    const result = validateLineaData('5512345678\n1234\nana#tag@mail.com');
+
+    const check = checkOf(result, 'email');
+    expect(check.status).toBe('invalid');
+    expect(check.detail).toContain('caracteres no permitidos');
+    expect(check.detail).toContain('#');
+    expect(result.valid).toBe(false);
+  });
+
   it('reporta un correo ausente', () => {
     const result = validateLineaData('5512345678\n1234');
 
@@ -166,6 +203,31 @@ describe('validateLineaData', () => {
 
     samples.forEach((sample) => {
       expect(helperDigits(sample)).toBe(cleanPhone(sample));
+    });
+  });
+
+  it('normaliza y valida el correo igual que parser.js', () => {
+    const samples = [
+      'user@example.com',
+      '  Adrián.Ñúñez@GMAIL.com ',
+      'MUÑOZ@Gmail.com',
+      'ana#tag@mail.com',
+      'ana%garcia@mail.com',
+      'user@',
+      'user@mail..com',
+      '.user@mail.com',
+      'ana_garcia+promo@sub.dominio.mx',
+      'ana lopez@mail.com',
+    ];
+
+    samples.forEach((sample) => {
+      const helper = helperNormalizeEmail(sample);
+      const parser = normalizeEmail(sample);
+      expect(helper.value).toBe(parser.value);
+      expect(helper.hadAccents).toBe(parser.hadAccents);
+      expect(helper.hasEnie).toBe(parser.hasEnie);
+      expect(helper.invalidChars).toEqual(parser.invalidChars);
+      expect(helperIsEmailValid(helper.value)).toBe(isEmailValid(parser.value));
     });
   });
 });

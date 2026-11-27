@@ -1053,6 +1053,7 @@ function processData() {
 
   validatePhones(parsed);
   validateChat(parsed);
+  validateEmail(parsed);
   updateFormActionsState(parsed);
 
   // Renderizar la plantilla correspondiente
@@ -1112,8 +1113,20 @@ function validateRequiredData(d, productKey) {
       return;
     }
     if (field === 'email') {
-      if (isFieldEmpty(d[field]) || String(d[field]).trim().endsWith('...'))
+      const value = String(d[field] || '').trim();
+      const hasInvalidChars =
+        Array.isArray(d.emailInvalidChars) && d.emailInvalidChars.length > 0;
+      const wrongEsimDomain =
+        !!d.esEsim && d.emailAllowedForEsim === false;
+      if (
+        isFieldEmpty(value) ||
+        value.endsWith('...') ||
+        d.emailValid === false ||
+        hasInvalidChars ||
+        wrongEsimDomain
+      ) {
         missing.push(field);
+      }
       return;
     }
     if (isFieldEmpty(d[field]) || isPhoneFieldInvalid(field, d[field])) {
@@ -1154,6 +1167,25 @@ function getMissingFieldLabel(field, d) {
     String(d[field]).trim().endsWith('...')
   ) {
     return `${label} (no debe terminar en "...")`;
+  }
+  if (
+    field === 'email' &&
+    !isFieldEmpty(d[field]) &&
+    Array.isArray(d.emailInvalidChars) &&
+    d.emailInvalidChars.length > 0
+  ) {
+    return `${label} (caracteres no permitidos: ${d.emailInvalidChars.join(' ')})`;
+  }
+  if (field === 'email' && !isFieldEmpty(d[field]) && d.emailValid === false) {
+    return `${label} (formato inválido: usuario@dominio.com)`;
+  }
+  if (
+    field === 'email' &&
+    !isFieldEmpty(d[field]) &&
+    d.esEsim &&
+    d.emailAllowedForEsim === false
+  ) {
+    return `${label} (para eSIM debe ser Gmail o iCloud)`;
   }
 
   if (
@@ -1278,6 +1310,61 @@ function validatePhones(d) {
   }
   if (d.dnPortar && d.dnAdicional && d.dnPortar === d.dnAdicional) {
     alertSame.style.display = 'block';
+  }
+}
+
+// El correo se normaliza en parser.js (minúsculas, sin acentos, con ñ). Acá se
+// avisa lo que el operador tiene que corregir y los avisos que no bloquean
+// (acentos quitados, ñ, dominio no permitido en eSIM).
+function validateEmail(d) {
+  const alertEl = document.getElementById('email-alert');
+  const infoEl = document.getElementById('email-info');
+  const warnEl = document.getElementById('email-warn');
+  if (!alertEl || !infoEl || !warnEl) return;
+
+  alertEl.style.display = 'none';
+  infoEl.style.display = 'none';
+  warnEl.style.display = 'none';
+  alertEl.textContent = '';
+  infoEl.textContent = '';
+  warnEl.textContent = '';
+
+  const value = String(d.email || '').trim();
+  if (!value) return;
+
+  if (Array.isArray(d.emailInvalidChars) && d.emailInvalidChars.length > 0) {
+    alertEl.textContent =
+      `⚠ El correo tiene caracteres no permitidos: ${d.emailInvalidChars.join(' ')}. ` +
+      'Sólo se permiten letras (incluida ñ), números, punto, guion, guion bajo y +.';
+    alertEl.style.display = 'block';
+    return;
+  }
+  if (value.endsWith('...')) {
+    alertEl.textContent = '⚠ El correo no debe terminar en "...".';
+    alertEl.style.display = 'block';
+    return;
+  }
+  if (d.emailValid === false) {
+    alertEl.textContent =
+      '⚠ El correo no tiene un formato válido (usuario@dominio.com).';
+    alertEl.style.display = 'block';
+    return;
+  }
+  if (d.esEsim && d.emailAllowedForEsim === false) {
+    alertEl.textContent =
+      '⚠ Para eSIM el correo debe ser Gmail o iCloud (gmail.com o icloud.com).';
+    alertEl.style.display = 'block';
+    return;
+  }
+  if (d.emailHadAccents) {
+    infoEl.textContent = `ℹ Correo formateado: ${value} (se quitaron los acentos).`;
+    infoEl.style.display = 'block';
+  }
+  if (d.emailHasEnie) {
+    warnEl.textContent =
+      `⚠ El correo contiene ñ (${value}). No todos los sistemas la aceptan; ` +
+      'verifica con el cliente antes de continuar.';
+    warnEl.style.display = 'block';
   }
 }
 
@@ -1602,11 +1689,14 @@ if (typeof document !== 'undefined') {
 // (processData, selectProduct, updateFormActionsState, validatePhones,
 // validateChat, getAccumulatedData, runFillerOnPage, pasteIntoInput) is
 // intentionally omitted and tested at the integration / E2E layer.
+// validateEmail is exported because its inline alerts are smoke-tested with
+// the mini-DOM of tests/helper-panel.test.js.
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     isFieldEmpty,
     isPhoneFieldInvalid,
     validateRequiredData,
+    validateEmail,
     getMissingFieldLabel,
     getCleanProductName,
     markTouched,

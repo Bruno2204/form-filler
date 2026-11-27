@@ -12,8 +12,15 @@
 const HELPER_DN_LENGTH = 10;
 const HELPER_NIP_LENGTH = 4;
 
-// Correo: lo justo para detectar un correo mal pegado ("user@", "user.com").
-const HELPER_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+// Correo: estructura usuario@dominio.tld con sólo caracteres permitidos.
+// El detalle de las reglas (acentos, ñ, caracteres especiales) está en las
+// funciones helperNormalizeEmail / helperEmailInvalidChars.
+const HELPER_EMAIL_RE = /^[a-z0-9ñ-]+(?:\.[a-z0-9ñ-]+)*\.[a-zñ]{2,}$/i;
+
+// Caracteres permitidos en un correo (letras incluida ñ, números, . _ - + y @).
+// Mismas reglas que parser.js (normalizeEmail / getInvalidEmailChars); la
+// equivalencia está blindada por un test en tests/helper.test.js.
+const HELPER_EMAIL_ALLOWED_CHAR_RE = /^[A-Za-z0-9ñÑ._+@-]$/;
 
 // Etiquetas conocidas de un bloque de nombres. Se corta el texto por estas
 // etiquetas y cada trozo es un valor. Deliberadamente una lista cerrada (y no
@@ -52,6 +59,57 @@ function helperDigits(value) {
     return cleaned.substring(2);
   }
   return cleaned;
+}
+
+// Quita acentos y diéresis (Adrián → Adrian), pero conserva la ñ (Muñoz →
+// Muñoz): no es un acento, es otra letra.
+function helperStripDiacritics(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/n\u0303/g, 'ñ')
+    .replace(/N\u0303/g, 'Ñ')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+// Caracteres especiales no permitidos, sin repetir y en orden de aparición.
+function helperEmailInvalidChars(value) {
+  const invalid = [];
+  for (const char of String(value || '')) {
+    if (!HELPER_EMAIL_ALLOWED_CHAR_RE.test(char) && !invalid.includes(char)) {
+      invalid.push(char);
+    }
+  }
+  return invalid;
+}
+
+// Normaliza un correo (minúsculas + sin acentos, con ñ) y reporta qué se cambió.
+function helperNormalizeEmail(raw) {
+  const original = String(raw || '').trim();
+  const plain = helperStripDiacritics(original);
+  const value = plain.toLowerCase();
+  return {
+    value,
+    original,
+    hadAccents: plain !== original,
+    hasEnie: value.includes('ñ'),
+    invalidChars: helperEmailInvalidChars(value),
+  };
+}
+
+// Correo con estructura válida y sólo caracteres permitidos.
+function helperIsEmailValid(value) {
+  const info = helperNormalizeEmail(value);
+  const email = info.value;
+  if (!email) return false;
+  if (info.invalidChars.length > 0) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || !domain) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
+    return false;
+  }
+  return HELPER_EMAIL_RE.test(domain);
 }
 
 // Un dato presente: 'ok' o 'invalid' (con el motivo).
@@ -123,7 +181,9 @@ function validateLineaData(text) {
   const dnPortar = phones[0] || '';
   const dnContacto = phones[1] || '';
   const nip = nips[0] || '';
-  const email = emails[0] || '';
+  // El correo se normaliza igual que en parser.js: minúsculas y sin acentos.
+  const emailInfo = helperNormalizeEmail(emails[0] || '');
+  const email = emailInfo.value;
 
   const checks = [
     helperCheck({
@@ -179,16 +239,29 @@ function validateLineaData(text) {
     });
   }
 
-  checks.push(
-    helperCheck({
-      key: 'email',
-      label: 'Correo',
-      required: true,
-      value: email,
-      validate: (value) =>
-        HELPER_EMAIL_RE.test(value.trim()) ? null : 'formato de correo inválido',
-    }),
-  );
+  const emailCheck = helperCheck({
+    key: 'email',
+    label: 'Correo',
+    required: true,
+    value: email,
+    validate: (value) => {
+      if (emailInfo.invalidChars.length > 0) {
+        return `caracteres no permitidos: ${emailInfo.invalidChars.join(' ')}`;
+      }
+      return helperIsEmailValid(value) ? null : 'formato de correo inválido';
+    },
+  });
+  // Los avisos no bloquean: el correo es válido, pero el operador tiene que saber
+  // que se formateó o que lleva ñ (no todos los sistemas la aceptan).
+  const emailNotes = [];
+  if (emailInfo.hadAccents) emailNotes.push('se quitaron los acentos');
+  if (emailInfo.hasEnie) {
+    emailNotes.push('contiene ñ: verifica que el correo la acepte');
+  }
+  if (emailCheck.status === 'ok' && emailNotes.length > 0) {
+    emailCheck.detail = `${email} (${emailNotes.join('; ')})`;
+  }
+  checks.push(emailCheck);
 
   // Números que no son NIP ni DN: el parser los descarta en silencio, hay que
   // avisar. Los textos sueltos no son un problema (el parser también los
@@ -479,11 +552,17 @@ if (typeof module !== 'undefined' && module.exports) {
     formatCacBlock,
     parseDateValue,
     defaultFvcDate,
+    HELPER_NO_FVC_DATES,
+    helperDateKey,
     formatDateValue,
     helperDigits,
     helperNonEmptyLines,
     HELPER_DN_LENGTH,
     HELPER_NIP_LENGTH,
     HELPER_EMAIL_RE,
+    helperStripDiacritics,
+    helperEmailInvalidChars,
+    helperNormalizeEmail,
+    helperIsEmailValid,
   };
 }

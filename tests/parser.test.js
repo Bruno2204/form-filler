@@ -3,6 +3,12 @@ import {
   cleanPhone,
   isEsimProduct,
   formatDnChat,
+  stripDiacritics,
+  getInvalidEmailChars,
+  normalizeEmail,
+  isEmailValid,
+  getEmailDomain,
+  isEsimAllowedEmail,
   normalizePlan,
   formatPlanForOutput,
   PLAN_ALIASES,
@@ -232,6 +238,19 @@ describe('parseLineaField', () => {
     expect(result.email).toBe('test@example.com');
   });
 
+  it('removes accents from email and reports it', () => {
+    const result = parseLineaField('Adrián@gmail.com', 'LN_ESIM');
+    expect(result.email).toBe('adrian@gmail.com');
+    expect(result.emailHadAccents).toBe(true);
+  });
+
+  it('keeps ñ in email and reports it (Muñoz → muñoz)', () => {
+    const result = parseLineaField('MUÑOZ@Gmail.com', 'POS_ESIM');
+    expect(result.email).toBe('muñoz@gmail.com');
+    expect(result.emailHadAccents).toBe(false);
+    expect(result.emailHasEnie).toBe(true);
+  });
+
   it('extracts NIP (exactly 4 digits)', () => {
     const result = parseLineaField('5512345678\n1234', 'POS_ESIM');
     expect(result.nip).toBe('1234');
@@ -271,6 +290,79 @@ describe('parseLineaField', () => {
     expect(result.dnAdicional).toBe('5587654321');
     expect(result.email).toBe('user@mail.com');
     expect(result.nip).toBe('4321');
+  });
+});
+
+describe('correo: normalización y validación', () => {
+  it('stripDiacritics quita acentos pero conserva la ñ', () => {
+    expect(stripDiacritics('Adrián Muñoz')).toBe('Adrian Muñoz');
+  });
+
+  it('normalizeEmail pasa a minúsculas, quita acentos y conserva la ñ', () => {
+    const info = normalizeEmail('  Adrián.Ñúñez@GMAIL.com ');
+    expect(info.value).toBe('adrian.ñuñez@gmail.com');
+    expect(info.hadAccents).toBe(true);
+    expect(info.hasEnie).toBe(true);
+    expect(info.invalidChars).toEqual([]);
+  });
+
+  it('normalizeEmail no marca acentos cuando no hay', () => {
+    const info = normalizeEmail('adrian@gmail.com');
+    expect(info.value).toBe('adrian@gmail.com');
+    expect(info.hadAccents).toBe(false);
+    expect(info.hasEnie).toBe(false);
+  });
+
+  it('getInvalidEmailChars reporta los símbolos no permitidos sin repetir', () => {
+    expect(getInvalidEmailChars('a$b#c$@mail.com')).toEqual(['$', '#']);
+    expect(getInvalidEmailChars('ana lopez@mail.com')).toEqual([' ']);
+    expect(getInvalidEmailChars('ana_garcia+promo@mail.com')).toEqual([]);
+    expect(getInvalidEmailChars('muñoz@gmail.com')).toEqual([]);
+  });
+
+  it('isEmailValid acepta correos comunes', () => {
+    expect(isEmailValid('user@example.com')).toBe(true);
+    expect(isEmailValid('ana.garcia@correo.com')).toBe(true);
+    expect(isEmailValid('ana_garcia+promo@sub.dominio.mx')).toBe(true);
+    expect(isEmailValid('ana-garcia@mi-correo.com')).toBe(true);
+    expect(isEmailValid('Adrián@Gmail.com')).toBe(true);
+    expect(isEmailValid('Muñoz@gmail.com')).toBe(true);
+  });
+
+  it('isEmailValid rechaza caracteres especiales no permitidos', () => {
+    expect(isEmailValid('ana%garcia@mail.com')).toBe(false);
+    expect(isEmailValid('ana@gm$ail.com')).toBe(false);
+  });
+
+  it('isEmailValid rechaza estructuras inválidas', () => {
+    expect(isEmailValid('')).toBe(false);
+    expect(isEmailValid('user@example...')).toBe(false);
+    expect(isEmailValid('user@')).toBe(false);
+    expect(isEmailValid('@example.com')).toBe(false);
+    expect(isEmailValid('user@@example.com')).toBe(false);
+    expect(isEmailValid('user@example')).toBe(false);
+    expect(isEmailValid('user@example.c')).toBe(false);
+    expect(isEmailValid('user@mail..com')).toBe(false);
+    expect(isEmailValid('.user@mail.com')).toBe(false);
+    expect(isEmailValid('user.@mail.com')).toBe(false);
+    expect(isEmailValid('user@mail_domain.com')).toBe(false);
+  });
+
+  it('getEmailDomain devuelve el dominio normalizado', () => {
+    expect(getEmailDomain('Ana@Gmail.com')).toBe('gmail.com');
+    expect(getEmailDomain('muñoz@ICLOUD.com')).toBe('icloud.com');
+    expect(getEmailDomain('sin-arroba')).toBe('');
+  });
+
+  it('isEsimAllowedEmail sólo acepta gmail.com e icloud.com', () => {
+    expect(isEsimAllowedEmail('ana@gmail.com')).toBe(true);
+    expect(isEsimAllowedEmail('ANA@GMAIL.COM')).toBe(true);
+    expect(isEsimAllowedEmail('ana@icloud.com')).toBe(true);
+    expect(isEsimAllowedEmail('ana@hotmail.com')).toBe(false);
+    expect(isEsimAllowedEmail('ana@outlook.com')).toBe(false);
+    expect(isEsimAllowedEmail('ana@googlemail.com')).toBe(false);
+    expect(isEsimAllowedEmail('ana@gmail.com.mx')).toBe(false);
+    expect(isEsimAllowedEmail('')).toBe(false);
   });
 });
 
@@ -510,6 +602,44 @@ describe('parseData', () => {
     expect(result.dnAdicional).toBe('5587654321');
     expect(result.email).toBe('user@test.com');
     expect(result.nip).toBe('4321');
+  });
+
+  it('normaliza el correo y expone el aviso de acentos', () => {
+    const result = parseData('', 'LN_ESIM', 'Adrián@Gmail.com\n5512345678', '', '', {});
+    expect(result.email).toBe('adrian@gmail.com');
+    expect(result.emailHadAccents).toBe(true);
+    expect(result.emailInvalidChars).toEqual([]);
+    expect(result.emailValid).toBe(true);
+    expect(result.emailAllowedForEsim).toBe(true);
+  });
+
+  it('conserva la ñ y expone el aviso', () => {
+    const result = parseData('', 'LN_ESIM', 'Muñoz@Gmail.com', '', '', {});
+    expect(result.email).toBe('muñoz@gmail.com');
+    expect(result.emailHadAccents).toBe(false);
+    expect(result.emailHasEnie).toBe(true);
+    expect(result.emailValid).toBe(true);
+  });
+
+  it('marca los caracteres especiales del correo como inválidos', () => {
+    const result = parseData('', 'POS_ESIM', 'ana#tag@mail.com', '', '', {});
+    expect(result.email).toBe('ana#tag@mail.com');
+    expect(result.emailInvalidChars).toEqual(['#']);
+    expect(result.emailValid).toBe(false);
+  });
+
+  it('para eSIM sólo acepta Gmail o iCloud', () => {
+    const gmail = parseData('', 'POS_ESIM', 'ana@gmail.com', '', '', {});
+    const icloud = parseData('', 'LN_ESIM', 'ana@icloud.com', '', '', {});
+    const hotmail = parseData('', 'PRE_ESIM', 'ana@hotmail.com', '', '', {});
+    expect(gmail.emailAllowedForEsim).toBe(true);
+    expect(icloud.emailAllowedForEsim).toBe(true);
+    expect(hotmail.emailAllowedForEsim).toBe(false);
+  });
+
+  it('no aplica la restricción de eSIM a productos CAC', () => {
+    const result = parseData('', 'POS_CAC', 'ana@hotmail.com', '', '', {});
+    expect(result.emailAllowedForEsim).toBe(true);
   });
 
   it('integrates direccionRawText for address parsing', () => {
