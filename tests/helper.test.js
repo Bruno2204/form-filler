@@ -370,6 +370,16 @@ describe('formatCacBlock', () => {
 
     expect(result).toBe('CAC Hermosillo\n83170\n15/12/2026');
   });
+
+  it('salta los días sin FVC al armar el bloque (14/11/2026 → 19/11/2026)', () => {
+    // sábado 14/11/2026: los días 16, 17 y 18 no tienen FVC → 19/11.
+    const result = formatCacBlock(
+      `CAC Hermosillo\n\n${ADDRESS}`,
+      new Date(2026, 10, 14),
+    );
+
+    expect(result).toBe('CAC Hermosillo\n83170\n19/11/2026');
+  });
 });
 
 describe('defaultFvcDate', () => {
@@ -398,6 +408,49 @@ describe('defaultFvcDate', () => {
     const result = defaultFvcDate(new Date(2026, 11, 31));
 
     expect(result).toEqual({ day: 1, month: 1, year: 2027 });
+  });
+});
+
+// El 16/11, el 17/11 y el 18/11 de 2026 no hay FVC; el jueves 19/11 sí.
+// TEMPORAL: al quitar '2026-11-16', '2026-11-17' y '2026-11-18' de
+// HELPER_NO_FVC_DATES, borrar este bloque.
+describe('defaultFvcDate — días sin FVC', () => {
+  it('el sábado 14/11/2026 salta el 16, 17 y 18/11 y toma el jueves 19/11', () => {
+    // sábado 14/11/2026 → lunes 16 (sin FVC) → martes 17 (sin FVC) →
+    // miércoles 18 (sin FVC) → jueves 19/11
+    const result = defaultFvcDate(new Date(2026, 10, 14));
+
+    expect(result).toEqual({ day: 19, month: 11, year: 2026 });
+  });
+
+  it('el domingo 15/11/2026 también toma el jueves 19/11', () => {
+    const result = defaultFvcDate(new Date(2026, 10, 15));
+
+    expect(result).toEqual({ day: 19, month: 11, year: 2026 });
+  });
+
+  it('el lunes 16/11/2026 (sin FVC) toma el jueves 19/11', () => {
+    const result = defaultFvcDate(new Date(2026, 10, 16));
+
+    expect(result).toEqual({ day: 19, month: 11, year: 2026 });
+  });
+
+  it('el martes 17/11/2026 (sin FVC) también toma el jueves 19/11', () => {
+    const result = defaultFvcDate(new Date(2026, 10, 17));
+
+    expect(result).toEqual({ day: 19, month: 11, year: 2026 });
+  });
+
+  it('el miércoles 18/11/2026 (sin FVC) también toma el jueves 19/11', () => {
+    const result = defaultFvcDate(new Date(2026, 10, 18));
+
+    expect(result).toEqual({ day: 19, month: 11, year: 2026 });
+  });
+
+  it('después de la excepción vuelve la regla normal (19/11 → 20/11)', () => {
+    const result = defaultFvcDate(new Date(2026, 10, 19));
+
+    expect(result).toEqual({ day: 20, month: 11, year: 2026 });
   });
 });
 

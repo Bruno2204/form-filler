@@ -814,7 +814,8 @@ function renderHelperNombres() {
   result.classList.toggle('helper-result-empty', !value);
 }
 
-// Bloque CAC: nombre del CAC, CP y FVC (fecha por defecto: el día siguiente).
+// Bloque CAC: nombre del CAC, CP y FVC (fecha por defecto: el siguiente día
+// hábil con FVC).
 function renderHelperCac() {
   const result = document.getElementById('helper-cac-result');
   const report = document.getElementById('helper-cac-report');
@@ -840,7 +841,7 @@ function renderHelperCac() {
   const parts = [];
   if (parsed.fechaSource === 'default') {
     parts.push(
-      '<div class="helper-summary info">ℹ Fecha por defecto: el día siguiente</div>',
+      '<div class="helper-summary info">ℹ Fecha por defecto: el siguiente día hábil</div>',
     );
   }
   parsed.warnings.forEach((warning) => {

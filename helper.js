@@ -339,15 +339,45 @@ function parseDateValue(str, now = new Date()) {
   return { day, month, year };
 }
 
+// Días sin FVC (feriados / puentes), en formato YYYY-MM-DD. Si la fecha por
+// defecto cae en uno de estos días, se corre al siguiente día hábil.
+//
+// OJO: '2026-11-16', '2026-11-17' y '2026-11-18' son TEMPORALES — esos tres
+// días no hay FVC (el 19/11 sí). Para quitarlos: borrar las entradas de esta
+// lista y el describe "defaultFvcDate — días sin FVC" de tests/helper.test.js.
+const HELPER_NO_FVC_DATES = new Set([
+  '2026-11-16',
+  '2026-11-17',
+  '2026-11-18',
+]);
+
+// Clave YYYY-MM-DD en hora local. No se usa toISOString(): pasa a UTC y en
+// la noche corre la fecha un día.
+function helperDateKey(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 // Fecha por defecto cuando el operador no escribe ninguna: el día siguiente.
 // Si hoy es sábado o domingo se salta un día extra
-// (sábado → lunes, domingo → martes).
+// (sábado → lunes, domingo → martes). Y si el día que toca no tiene FVC
+// (feriado/puente), se corre al siguiente día hábil.
 function defaultFvcDate(now = new Date()) {
   const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const weekday = base.getDay(); // 0 = domingo … 6 = sábado
   base.setDate(base.getDate() + 1);
   if (weekday === 0 || weekday === 6) {
     base.setDate(base.getDate() + 1);
+  }
+  // Tope de 31 días para que una lista mal cargada no cuelgue el helper.
+  let guard = 0;
+  while (HELPER_NO_FVC_DATES.has(helperDateKey(base)) && guard < 31) {
+    guard += 1;
+    base.setDate(base.getDate() + 1);
+    // Si el salto cayó en fin de semana: sábado → lunes, domingo → martes.
+    if (base.getDay() === 6 || base.getDay() === 0) {
+      base.setDate(base.getDate() + 2);
+    }
   }
   return {
     day: base.getDate(),
