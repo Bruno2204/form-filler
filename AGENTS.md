@@ -13,6 +13,10 @@ Extensión Chrome (Manifest V3) que:
 
 La UI vive en el **panel lateral** (`side_panel` → `popup.html`). No hay popup clásico ni botón flotante en la página.
 
+Para pasar el **dominio** (planes, parseo, validaciones, etiquetas, mapeo al form)
+a otra IA o a un proyecto hermano, enviar `PROJECT-BRIEF.md`. Este archivo
+(`AGENTS.md`) es la guía de desarrollo de la extensión.
+
 ---
 
 ## Arquitectura de archivos
@@ -25,6 +29,7 @@ La UI vive en el **panel lateral** (`side_panel` → `popup.html`). No hay popup
 | `popup.js` | Lógica UI, plantillas, validación, inyección al form, vista del helper |
 | `parser.js` | Parseo heurístico de textareas → objeto `parsed` |
 | `helper.js` | Zona auxiliar: validación de línea, nombre completo y bloque CAC (funciones puras) |
+| `respond.js` | Detección desde respond.io: se inyecta on-demand con `chrome.scripting.executeScript`. Lee contact details, tags, canal del composer y comentarios. Funciones puras + extracción DOM |
 | `content/constants.js` | `SELECTORS` del DOM de Google Forms |
 | `content/utils.js` | Helpers puros: normalización de texto, matching de opciones |
 | `content/helpers.js` | Helpers DOM: `setInput`, `findInputByLabel`, `selectDropdownOption`, `fillCheckboxes` |
@@ -32,6 +37,8 @@ La UI vive en el **panel lateral** (`side_panel` → `popup.html`). No hay popup
 | `content/fillPage2.js` | Relleno de la página 2 (forma de envío) |
 | `content/fillPage3.js` | Relleno de la página 3 (plan elegido, género, EID…) |
 | `content/index.js` | Expone `window.FormFiller` |
+| `sheets.js` | *(parkeado)* Registro de venta en el Sheet: fila, link/gid, validación y POST al Apps Script (funciones puras). No está conectado al panel |
+| `apps-script/appendRow.gs` | *(parkeado)* Script que se pega una vez en el spreadsheet (no lo carga la extensión) |
 
 ```
 Usuario pega datos → popup.js (processData)
@@ -43,6 +50,10 @@ Usuario pega datos → popup.js (processData)
          btn1/btn2/btn3 → chrome.scripting → content/fillPageN.js
 
 Botón Helper → helper.js (validación / formateo) → resultados propios (no toca el form)
+
+Botón Detectar → chrome.tabs.query(respond.io) → executeScript(respond.js)
+                         ↓
+              inputs del panel (mismos campos, mismo cache)
 ```
 
 Los content scripts se cargan solos vía `content_scripts` del manifest (en orden):
@@ -59,7 +70,7 @@ Al agregar un archivo nuevo, agregarlo también al manifest.
 | `scripting` | `executeScript` con `content.js` |
 | `sidePanel` | Panel lateral con `popup.html` |
 | `clipboardRead` | Botones ⎘ pegar desde portapapeles |
-| `host_permissions` | Solo `https://docs.google.com/forms/*` |
+| `host_permissions` | `https://docs.google.com/forms/*` (autollenado) y `https://app.respond.io/*` (detección desde otra ventana). Al reactivar el registro en el Sheet hay que volver a agregar los hosts de esa feature |
 
 Tras añadir permisos, el usuario debe **recargar la extensión** en `chrome://extensions`.
 
@@ -69,15 +80,15 @@ Tras añadir permisos, el usuario debe **recargar la extensión** en `chrome://e
 
 Claves internas (`data-product` / `activeProduct`):
 
-| Clave | Etiqueta UI | ESIM | CAC | Plan requerido |
-|-------|-------------|------|-----|----------------|
-| `POS_ESIM` | POS ESIM | ✓ | — | ✓ |
-| `POS_CAC` | POS CAC | ✓ | ✓ | ✓ |
-| `LN_ESIM` | LN ESIM | ✓ | — | ✓ |
-| `LN_CAC` | LN CAC | — | ✓ | ✓ |
-| `PRE_ESIM` | PRE ESIM | ✓ | — | — |
-| `PREPAGO` | PREPAGO | — | ✓ | — |
-| `ADIC_CAC` | ADIC CAC | — | ✓ | ✓ |
+| Clave | Etiqueta UI | ESIM | CAC | Plan requerido | Venta |
+|-------|-------------|------|-----|----------------|-------|
+| `POS_ESIM` | POS ESIM | ✓ | — | ✓ | `pos` |
+| `POS_CAC` | POS CAC | ✓ | ✓ | ✓ | `pos` |
+| `LN_ESIM` | LN ESIM | ✓ | — | ✓ | `pos` |
+| `LN_CAC` | LN CAC | — | ✓ | ✓ | `pos` |
+| `PRE_ESIM` | PRE ESIM | ✓ | — | — | `pre` |
+| `PREPAGO` | PREPAGO | — | ✓ | — | `pre` |
+| `ADIC_CAC` | ADIC CAC | — | ✓ | ✓ | `pos` |
 
 ### Mapeo producto → Google Form (`getCleanProductName`)
 
@@ -123,10 +134,15 @@ Hay **dos fuentes** de etiquetas, ambas en `popup.js` y ambas disponibles para
 | Checkboxes frecuentes | `CONTACT_TAGS` | `input-etiqueta-*` (checkbox) | `input_cache_{id}` = `'1'`/`'0'` |
 | Dropdown (una sola) | `CONTACT_TAG_OPTIONS` | `select-etiqueta` | `input_cache_etiqueta_extra` (label) |
 
-`FORM_TAGS` es el **catálogo completo** de etiquetas que expone el form (88
+`FORM_TAGS` es el **catálogo completo** de etiquetas que expone el form (90
 entradas, snapshot del form real): sirve de referencia para saber qué existe y
-para agregar opciones nuevas al dropdown. `CONTACT_TAG_OPTIONS` (38 entradas) es
+para agregar opciones nuevas al dropdown. `CONTACT_TAG_OPTIONS` (44 entradas) es
 el subconjunto que el operador elige desde el dropdown.
+
+Ambas listas se mantienen en **orden alfabético** (sin distinguir mayúsculas ni
+tildes): el `<select>` del panel se llena en el orden del array, así que agregar
+una etiqueta es insertarla en su lugar alfabético. `tests/popup.test.js` lo
+verifica para las dos listas.
 
 Los checkboxes **no** son campos de texto: viven en `CONTACT_TAGS`, fuera de
 `ALL_INPUT_FIELDS` (que asume `input-{field}.value`). Su grupo nunca se oculta
@@ -138,35 +154,41 @@ y no son obligatorios.
   las opciones de `CONTACT_TAG_OPTIONS`. Elige **una sola** etiqueta: no hay
   botón de agregar ni chips, el `value` del select ES el estado.
 - El placeholder (valor vacío) significa "ninguna etiqueta adicional".
-- `getSelectedTags()` combina los checkboxes con la etiqueta del dropdown
-  usando `mergeTagLabels()`, que deduplica **insensible a acentos y mayúsculas**
-  (`normalizeTagLabel`) pero conserva el texto canónico de la primera aparición.
+- `getSelectedTags()` combina los checkboxes (Reapertura / Prospección IA) con
+  la etiqueta del dropdown usando `mergeTagLabels()` (dedupe sin acentos ni
+  mayúsculas). **A propósito**: la etiqueta del dropdown se manda dos veces al
+  form, a las casillas y al dropdown (ver abajo).
 - **Limpiar** vacía los checkboxes, resetea el dropdown y borra el cache.
 
 **Reapertura ≠ variantes.** "Reapertura" a secas es una etiqueta distinta de
 `Reapertura_Caido`, `Reapertura_Nip`, `Reapertura_Prospecto`, etc. La que se usa
 siempre es la simple — por eso está en `CONTACT_TAGS` y no en el dropdown.
+"Reaperturas META" y "Reaperturas GOOGLE" (en plural) son etiquetas **distintas**
+de "Reapertura", no sus variantes con guion bajo: ésas sí están en el dropdown.
 
-### La etiqueta del dropdown va a OTRO campo del form
+### La etiqueta del dropdown se manda a DOS campos del form
 
-La etiqueta elegida en el dropdown del panel viaja **aparte** de las casillas:
+La etiqueta elegida en el dropdown del panel se selecciona **dos veces** en el
+form, a propósito:
 
 | Dato | Campo | Destino en el form |
 |------|-------|--------------------|
 | `parsed.etiquetas` (array) | Checkboxes "Etiquetas del contacto" | `fillCheckboxes` |
 | `parsed.etiquetaDropdown` (string) | Dropdown "¿Línea telefónica a la que se comunica?" (Pág 1) | `selectDropdownByHeading` |
 
-**Son catálogos DISTINTOS.** El dropdown del form tiene 63 opciones; las casillas
-tienen 88. Las que están en el dropdown y NO en las casillas:
-`Convertia Google eSIM` y `reapertura_IA_VOZ`. Las 38 opciones del panel están
-en **ambos** (verificado).
+`getSelectedTags()` mete la etiqueta del dropdown dentro de `parsed.etiquetas`
+(merge con los checkboxes) y `getFieldOverrides()` la manda además en
+`parsed.etiquetaDropdown`. **No es un bug**: el form pide la etiqueta del canal
+en las casillas y en el dropdown.
 
-Por eso `etiquetaDropdown` NO se mete en `parsed.etiquetas`: son dos campos
-diferentes del form y cada uno lleva lo suyo.
+**Son catálogos DISTINTOS.** El dropdown del form tiene 65 opciones; las casillas
+tienen 90. Las que están en el dropdown y NO en las casillas:
+`Convertia Google eSIM` y `reapertura_IA_VOZ`. Las 44 opciones del panel están
+en **ambos** (verificado).
 
 El dropdown del form exige **coincidencia exacta** (`minScore = 95`): sin eso
 "Reapertura" haría match con "Reaperturas META" (prefijo, score 70) y se
-marcaría la etiqueta vecina. Las 38 opciones del panel matchean exacto (100).
+marcaría la etiqueta vecina. Las 44 opciones del panel matchean exacto (100).
 
 El texto canónico conserva la tilde (`Prospección IA`) y el matching con el form es
 **insensible a acentos y mayúsculas** (`normalizeLabel` en `content/utils.js`), así que el
@@ -189,7 +211,7 @@ PRODUCT_FIELDS = {
   LN_CAC:    ['plan', 'linea', 'curp', 'direccion', 'cac', 'chat-id', 'chat-dn'],
   PRE_ESIM:  ['linea', 'curp', 'chat-id', 'chat-dn', 'eid'],
   PREPAGO:   ['linea', 'curp', 'cac', 'chat-id', 'chat-dn'],
-  ADIC_CAC:  ['plan', 'linea', 'cac', 'chat-id', 'chat-dn'],
+  ADIC_CAC:  ['plan', 'linea', 'curp', 'cac', 'chat-id', 'chat-dn'],
 }
 ```
 
@@ -248,10 +270,27 @@ Si cambia la lista de opciones del form, actualizar `PLAN_OPTIONS` y `PLAN_ALIAS
 
 | Patrón | Asignación |
 |--------|------------|
-| Contiene `@` | email |
+| Contiene `@` | email (normalizado: minúsculas y sin acentos) |
 | 4 dígitos exactos | NIP |
 | 8–15 dígitos | teléfono (orden según producto) |
-| Texto restante | `nombreTitular` (solo `ADIC_CAC`) |
+| Texto restante | se ignora (el nombre del titular de `ADIC_CAC` sale de la CURP) |
+
+**Correo (`normalizeEmail` / `isEmailValid`)**: se pasa a minúsculas y se le
+quitan los acentos (`Adrián@gmail.com` → `adrian@gmail.com`), pero **la ñ se
+conserva** (`Muñoz@Gmail.com` → `muñoz@gmail.com`); el panel avisa porque no
+todos los sistemas la aceptan. Sólo se permiten letras (incluida ñ), números y
+`. _ - +` (además de `@`): cualquier otro símbolo (`espacios`, `#`, `$`, `%`,
+`&`, comas…) es un **carácter especial no permitido** y el correo queda
+inválido. La estructura debe ser `usuario@dominio.tld`.
+
+**eSIM sólo Gmail/iCloud (`isEsimAllowedEmail`)**: para `POS_ESIM`, `LN_ESIM` y
+`PRE_ESIM` el sistema sólo envía la eSIM a correos `gmail.com` o `icloud.com`.
+Si el dominio es otro, el panel muestra alerta y bloquea Pág 1/2/3. La lista
+vive en `ESIM_ALLOWED_EMAIL_DOMAINS` (`parser.js`). En productos CAC no aplica.
+
+`parseData` expone `emailValid`, `emailHadAccents`, `emailHasEnie`,
+`emailInvalidChars` y `emailAllowedForEsim` para que el panel avise y bloquee el
+autollenado.
 
 Teléfonos por producto:
 
@@ -259,7 +298,11 @@ Teléfonos por producto:
 |-----------|-----------|-----------|
 | POS_ESIM, POS_CAC, PREPAGO | dnPortar | dnAdicional |
 | LN_ESIM, LN_CAC, PRE_ESIM | dnContacto | — |
-| ADIC_CAC | dnMovistar | dnContacto |
+| ADIC_CAC | dnMovistar (línea base del titular) | dnContacto |
+
+En **ADIC_CAC** el primer DN es la línea base a la que se adiciona: viaja al
+mensaje formateado (`DN MOVISTAR`) pero **no** al Google Form. El form sólo
+recibe `dnContacto` (segundo DN) en "DN de contacto".
 
 **LN (LN_ESIM, LN_CAC, PRE_ESIM) — regla de fallback en `parseData`:** el operador puede pegar un DN de contacto en `input-linea` y ese dato **no se overridea nunca**. Si no hay DN en el textarea de línea, `dnContacto` cae al `dnChat` (DN por el cual el cliente se comunica — DN Respond). Cadena de fallback:
 
@@ -277,32 +320,49 @@ Misma regla aplica a `data.dn` (que se usa en `fillPage1` para el campo "DN de c
 
 **DN chat**: `formatDnChat()` normaliza a `+52` + 10 dígitos.
 
+**Correo**: `normalizeEmail()` (minúsculas + sin acentos) y `isEmailValid()`
+(caracteres permitidos + estructura `usuario@dominio.tld`). Ver la nota de
+correo en «Reglas heurísticas».
+
 **EID**: exactamente 5 dígitos; `eidValid` boolean; obligatorio solo si `esEsim` (`POS_ESIM`, `LN_ESIM`, `PRE_ESIM`).
 
 ### Salida (`parsed`)
 
 Campos clave usados downstream:
 
-`nombres`, `apellido1`, `apellido2`, `nombreCompleto`, `email`, `plan`, `planRaw`, `planShort`, `nip`, `dnPortar`, `dnAdicional`, `dnContacto`, `dnMovistar`, `dn` (= dnContacto), `curp`, `fecha`, `genero`, `lugarNacimiento`, `calle`, `numExt`, `numInt`, `cpDireccion`, `colonia`, `nombreCAV`, `cpCAC`, `fvc`, `chatId`, `dnChat`, `eid`, `eidValid`, `nombreTitular`, `esEsim`, `esCAC`, `etiquetas`, `producto` (añadido en popup.js).
+`nombres`, `apellido1`, `apellido2`, `nombreCompleto`, `email`, `emailValid`, `emailHadAccents`, `emailHasEnie`, `emailInvalidChars`, `emailAllowedForEsim`, `plan`, `planRaw`, `planShort`, `nip`, `dnPortar`, `dnAdicional`, `dnContacto`, `dnMovistar`, `dn` (= dnContacto), `curp`, `fecha`, `genero`, `lugarNacimiento`, `calle`, `numExt`, `numInt`, `cpDireccion`, `colonia`, `nombreCAV`, `cpCAC`, `fvc`, `chatId`, `dnChat`, `eid`, `eidValid`, `nombreTitular`, `esEsim`, `esCAC`, `etiquetas`, `producto` (añadido en popup.js).
 
 - `plan` → plan ya normalizado y **completo** (`PLAN PRO 20`): es lo que recibe el dropdown del form.
 - `planShort` → la forma **corta** (`PRO 20`): es lo que se muestra en "PLAN:" del resultado formateado.
 - `planRaw` → lo que escribió el operador (se usa para el preview `30 → PLAN PRO 30`).
-- `etiquetas` → array con las etiquetas de contacto marcadas.
+- `etiquetas` → array con las etiquetas de contacto marcadas, **incluida la
+  etiqueta del dropdown** (se manda también a las casillas).
+- `nombreTitular` → sólo en `ADIC_CAC`; se arma con el nombre del bloque de
+  CURP (`nombre(s)` + apellidos). El texto suelto de "Datos de línea" se ignora.
 
 ---
 
 ## Validación (`popup.js`)
 
-Tres capas independientes:
+Cuatro capas independientes:
 
 1. **`validatePhones`** — alertas inline si DN ≠ 10 dígitos o portar === adicional.
 2. **`validateChat`** — alertas si chat parcial o EID inválido en ESIM.
-3. **`validateRequiredData`** — bloquea botones Pág 1/2/3; muestra badge «Faltan datos».
+3. **`validateEmail`** — alerta inline si el correo tiene **caracteres especiales
+   no permitidos**, estructura inválida, o (en eSIM) un dominio que no sea
+   Gmail/iCloud. Si sólo se quitaron acentos, muestra el correo formateado
+   (`email-info`); si lleva **ñ**, muestra un aviso amarillo (`email-warn`) sin
+   bloquear.
+4. **`validateRequiredData`** — bloquea botones Pág 1/2/3; muestra badge «Faltan datos».
 
 Reglas especiales:
 
+- `curp` es obligatoria en **todos** los productos, sin excepción: si falta, se
+  bloquean Pág 1/2/3. `tests/popup.test.js` lo verifica como invariante.
 - `eid` solo se exige si `d.esEsim`.
+- `email` se bloquea si `emailValid === false`, si `emailInvalidChars` no está
+  vacío, si termina en `...` (texto truncado al copiar) o si es eSIM con un
+  dominio distinto de `gmail.com` / `icloud.com` (`emailAllowedForEsim === false`).
 - `dnSame` si `dnPortar === dnAdicional` en productos de portabilidad.
 - `dnAdicional` es **opcional** en porta (POS_ESIM, POS_CAC, PREPAGO): si falta, la plantilla renderiza `DN ADICIONAL: SN` y los botones Pág 1/2/3 quedan habilitados (no bloquea avance). El chequeo `dnSame` se preserva gateado por `required.includes('dnPortar')` para que el duplicado silenciosamente no deje de chequearse al sacar `dnAdicional` del required.
 
@@ -352,6 +412,11 @@ descarta en silencio) y `extraTexts` (texto que el parser ignora).
 - Los DNs se normalizan con la **misma regla que `cleanPhone()`** de `parser.js`
   (se acepta `+52` / `52` con 12 dígitos). La equivalencia está blindada por un
   test: si `helperDigits()` y `cleanPhone()` divergen, el test falla.
+- El correo se normaliza y valida con las **mismas reglas que `parser.js`**
+  (`helperNormalizeEmail` / `helperIsEmailValid`): minúsculas, sin acentos y sólo
+  los caracteres permitidos. La equivalencia también está blindada por un test.
+  Si sólo se quitaron acentos, el check queda `ok` y el detalle avisa; los
+  caracteres especiales se reportan como `invalid`.
 - Un número de 5 a 7 dígitos se reporta como **NIP mal pegado**, no como
   "no encontrado".
 - El `DN de contacto` es **opcional** (en portabilidad es el DN adicional): si
@@ -422,8 +487,23 @@ el textarea "Datos CAC" del panel).
   (`03/26` no es una fecha: no trae mes).
 
 **Fecha por defecto (FVC)**: el día siguiente. Si hoy es **sábado o domingo** se
-salta un día extra (sábado → lunes, domingo → martes). El resultado siempre
-lleva el año de 4 dígitos.
+salta un día extra (sábado → lunes, domingo → martes). Después se salta cualquier
+día de `HELPER_NO_FVC_DATES` (`YYYY-MM-DD`, feriados/puentes); si ese salto cae en
+fin de semana, sigue al día hábil (sábado → lunes, domingo → martes). El resultado
+siempre lleva el año de 4 dígitos.
+
+```javascript
+// helper.js — días que no tienen FVC
+const HELPER_NO_FVC_DATES = new Set([
+  '2026-11-16',
+  '2026-11-17',
+  '2026-11-18',
+]); // TEMPORAL: el 19/11 sí hay
+```
+
+Los días se agregan como **datos**: no hace falta tocar lógica. Si un día deja de
+aplicar, se borra su entrada (y el `describe "defaultFvcDate — días sin FVC"` de
+`tests/helper.test.js`).
 
 ---
 
@@ -446,7 +526,7 @@ Antes se contaba un intento como un acierto y el panel podía dar un ✅ falso.
 
 - Dropdown **Nombre** → fijo `"Bruno"`.
 - Radio **Producto** → `data.producto`.
-- Inputs: nombre cliente, fecha nacimiento, CURP (no línea nueva), DN contacto, email, id lead, dn chat.
+- Inputs: nombre cliente, fecha nacimiento, CURP, DN contacto, email, id lead, dn chat. En ADIC el nombre/CURP/fecha/sexo/estado son los del **titular** (salen del bloque de CURP) y el DN de contacto es el segundo DN de la línea.
 - Checkboxes **Etiquetas del contacto** → las marcadas en `data.etiquetas`.
 - Dropdown **¿Línea telefónica a la que se comunica?** → `data.etiquetaDropdown`
   (la del dropdown del panel). Coincidencia **exacta** (`minScore = 95`): sin
@@ -460,7 +540,7 @@ Antes se contaba un intento como un acierto y el panel podía dar un ✅ falso.
 
 ### Página 3
 
-- DN portar (o `"En espera"` en línea nueva), NIP, número orden, lugar nacimiento, género, ESIM sí/no, línea nueva, equipo EID, FVC (CAC), plan elegido, últimos 5 dígitos EID.
+- DN portar (o `"En espera"` en línea nueva y adición), NIP, número orden, lugar nacimiento, género, ESIM sí/no, línea nueva, equipo EID, FVC (CAC), plan elegido, últimos 5 dígitos EID.
 - Dropdown **Usuario Backend** → siempre `"CHT00096"` (fijo, como el nombre "Bruno").
 
 ### Helpers DOM (`content/helpers.js`)
@@ -473,7 +553,7 @@ Antes se contaba un intento como un acierto y el panel podía dar un ✅ falso.
 - `fillCheckboxes` — marca los checkboxes de una sección (ej. "Etiquetas del contacto")
   verificando `aria-checked`. Lo que el operador no marcó se deja como esté.
   Busca en **todos** los bloques de la sección (`findQuestionBlocks`), no sólo
-  en el primero: con 88 casillas el form las reparte en varios bloques del DOM
+  en el primero: con 90 casillas el form las reparte en varios bloques del DOM
   y buscar uno solo dejaba tags sin marcar. `collectCheckboxes` deduplica los
   elementos repetidos (el selector de bloques matchea la misma pregunta dos
   veces: contenedor `CP1oW` + hijo `geS5n`).
@@ -590,6 +670,233 @@ veces** (el contenedor `CP1oW` y su hijo `geS5n`). Consecuencias:
 
 ---
 
+## Detección desde respond.io
+
+Botón **Detectar de Respond** (barra debajo del grid de productos). Lee el chat
+abierto en `https://app.respond.io/` y vuelca los datos en los mismos inputs del
+panel. **No** rellena el Google Form: eso sigue siendo `btn1`/`btn2`/`btn3`.
+
+### Funciona con respond en OTRA ventana
+
+El panel no usa la pestaña activa. Busca **todas** las pestañas de respond con
+`chrome.tabs.query({ url: 'https://app.respond.io/*' })`, las ordena (activa
+primero, después `lastAccessed`) y les inyecta `respond.js` con
+`chrome.scripting.executeScript({ files: ['respond.js'] })`. Si la primera
+pestaña no tiene un chat abierto, prueba la siguiente.
+
+Por eso `host_permissions` incluye `https://app.respond.io/*`. **No** hace falta
+el permiso `tabs`: el host permission alcanza para filtrar por URL y leer
+`tab.url` de esas pestañas. El `host_permission` también permite inyectar en una
+pestaña que no está activa.
+
+### Qué lee
+
+| Dato | Origen en respond | Destino en el panel |
+|------|-------------------|---------------------|
+| ID del chat | `Contact details` → texto `ID: 563981990` (fallback: URL `/inbox/<id>`) | `input-chat-id` |
+| DN de chat | `[data-read-only-field-id="phone"] input` | `input-chat-dn` (`+52…`) |
+| Producto | bloque `[data-read-only-field-id]` cuya etiqueta contiene `Producto` | `input-plan` (sólo el número/plan) |
+| Tags del contacto | `[data-pendo="messages-add-tag"] .v-chip` | checkboxes `Reapertura` / `Prospección IA` |
+| Canal del composer | `[data-pendo="messages-message-composer-channel-switcher"]` (label "Reaperturas GOOGLE - to: …") | `select-etiqueta` (se corta en `- to:`) |
+| CURP / línea / dirección / CAC / EID | comentarios `[data-pw="comment-bubble"]` | `input-curp`, `input-linea`, `input-direccion`, `input-cac`, `input-eid` |
+
+El valor de cada bloque de `Contact details` se lee por **estructura**
+(`[class*="txt-caption"]` para la etiqueta y `[class*="txt-body"]` fuera de la
+etiqueta para el valor), no sólo por `innerText`: respond puede devolver
+`"🛒Producto nueva 20 eSIM"` en una sola línea y entonces el valor quedaría
+vacío (fue el bug de "nueva 20 eSIM" sin plan). El fallback posicional queda
+para layouts viejos.
+
+Si `Contact details` está cerrado, se clickea `[data-pw="btn-toggle-contact-drawer"]`
+y se espera a que aparezca el drawer. Las etiquetas se comparan sin acentos ni
+mayúsculas (`normalizeLabel`), igual que en el form. La etiqueta del composer se
+busca en `CONTACT_TAG_OPTIONS`; si no está, se limpia el dropdown y se avisa
+(no se inventa una opción).
+
+**El drawer se hidrata en dos tiempos.** Primero renderiza el ID y el teléfono;
+los campos personalizados (Producto) aparecen después. Leer apenas existe el
+drawer dejaba el plan vacío: la detección funcionaba pero «Faltan: Plan», y
+recién al recargar respond tomaba el valor. Por eso `detectRespondData` usa
+`readContactDetailsSettled()`: reintenta hasta que Producto tenga valor (hasta
+900 ms; si el bloque ya está montado y vacío, corta a los 250 ms). Además, al
+terminar de recorrer los comentarios se **vuelve a leer** `Contact details` y se
+completa lo que faltaba, porque el hilo puede tardar en scrollear. Los valores
+vacíos nunca pisan a los ya leídos.
+
+### Plan desde el campo Producto
+
+El texto real suele ser `porta pro 13 esim`, `p 13 s`, `porta pro ilimitado`,
+`p 13 i`, etc. `extractPlanFromProduct()` se queda con:
+
+- `porta pro 13 esim` / `p 13 s` → `13` (el panel lo normaliza a
+  `PLAN PRO 13 ILIMITADO`).
+- `ilimitado` / `ilim` / `i` suelto → `ilimitado` (o `13` si además hay 13).
+- `porta prepago` → `Prepago`.
+- Sin número ni ilimitado → `''` (no se toca el plan).
+
+**No se auto-selecciona el producto** (POS/LN, ESIM/CAC): el operador lo elige
+como siempre. El plan detectado se escribe en `input-plan` aunque el producto
+activo no lo use; queda cacheado para cuando cambie de producto.
+
+### Comentarios: de abajo hacia arriba
+
+Los comentarios internos son las burbujas naranjas
+`[data-pw="comment-bubble"]` (no son mensajes del cliente). Se leen de **abajo
+hacia arriba**: el primer comentario que matchea cada tipo es el más reciente y
+gana. Si el cliente cambió el correo, se queda el último bloque de línea.
+
+`classifyComment()` reconoce:
+
+| Tipo | Regla |
+|------|-------|
+| **CURP** | Contiene `CURP` + token de CURP o etiquetas `Nombre(s):`. Se guarda el bloque entero. |
+| **EID** | Un único dato de 5 dígitos (se tolera `EID: 12345`). |
+| **Línea** | Tiene un correo válido (`usuario@dominio.tld`). Se extraen DNs de 10 dígitos, NIP de 4 y el correo respetando el orden de las líneas (máx. 2 DNs y 1 NIP, que es lo que usa el parser). El `@` solo no alcanza: las menciones tipo `@Bruno` no son datos de línea. |
+| **CAC** | Nombre + CP (4-5 dígitos) + fecha `dd/mm[/yy|/yyyy]`. La fecha es la señal que lo distingue de una dirección. Soporta también el formato con la dirección en una línea (`Calle: … Cp: 83170`). |
+| **Dirección** | Calle + CP (4-5 dígitos) + colonia, con o sin `ext`/`int` en el medio. Se limpian las etiquetas `Calle:`/`Colonia:`/`CP:` y `ext 1`/`int 27` quedan como `1`/`27`. Rechaza fechas y correos. |
+
+Los comentarios normales (`Si pero aqui dimos mucha vuelta con el plan`,
+`La nip esta vencida`, etc.) no matchean y se ignoran.
+
+#### Correos recortados
+
+respond recorta el texto visible de los correos largos y **el recorte queda en el
+DOM**: `yesenia.ramos292302@gma…` (no es sólo CSS). El `<a>` sí conserva el correo
+completo en `href`/`title` (`mailto:…`), así que el correo se lee de ahí: como es
+texto recortado, sin esto el regex de correo no matchea (o, peor, toma un TLD
+cortado como `user@dominio.co` y deja un correo inválido).
+
+`commentText()` aplica el arreglo sobre el texto del comentario, no sobre el DOM
+real (no se muta la página):
+
+| Función | Qué hace |
+|---------|----------|
+| `emailFromAnchor(anchor)` | Correo completo desde `href`/`title` (`mailto:`), si el enlace es un correo |
+| `collectEmailFixes(bubble)` | Pares `{ visible, email }` de los enlaces cuyo texto está recortado |
+| `expandTruncatedEmails(text, fixes)` | Reemplaza el recorte (`…` o `...`) por el correo completo |
+
+Los tests están en `tests/respond.test.js` → `correos recortados` (texto y DOM);
+el de `commentText` es el que falla si se vuelve a leer sólo el texto visible.
+
+### Auto-scroll
+
+La lista de mensajes está virtualizada: los comentarios viejos no existen en el
+DOM hasta scrollear. `collectComments()`:
+
+1. Lee los comentarios visibles.
+2. Si al producto activo le falta algún tipo (`PRODUCT_COMMENT_NEEDS`), sube por
+   `[data-pw="messages-thread-scroll"]` en pasos de ~85% del viewport.
+3. Después de cada paso espera a que aparezcan comentarios nuevos (máx. 600 ms
+   por paso, 18 pasos). Si llega arriba y no aparecen más, corta.
+4. Al terminar vuelve a la posición original (o al final del hilo si el operador
+   estaba abajo).
+
+Si no encuentra todo, el panel lo dice: «Faltan: …». El operador puede scrollear
+a mano y volver a clickear **Detectar**: lo nuevo se **suma** sin borrar lo
+anterior (sólo se escriben los campos no vacíos). Si el ID del chat detectado es
+distinto del que ya estaba en el panel, se avisa para que revise lo que no se
+detectó (no se limpia automáticamente; para eso está **Limpiar**).
+
+### Tests
+
+| Archivo | Qué cubre |
+|---------|-----------|
+| `tests/respond.test.js` | Funciones puras: plan desde Producto, normalización de DN, clasificación de comentarios, último gana, CAC/dirección/EID, correos recortados, `isTargetMet`. |
+| `tests/respond-panel.test.js` | Glue del panel con mini-DOM + `chrome` mockeado: pestaña en otra ventana, volcado de inputs, checkboxes, dropdown, faltantes, errores, re-detección incremental. |
+
+Los selectores de respond.io son un snapshot de la app real: si respond cambia
+el DOM, actualizar `RESPOND_SELECTORS` en `respond.js` y verificar a mano.
+
+---
+
+## Registro de venta en Google Sheet
+
+> **Estado: parkeado (24/11/2026).** El botón **Añadir al Sheet** no está en el
+> panel. Queda el código listo para retomar: `sheets.js`, `apps-script/appendRow.gs`
+> y `tests/sheets.test.js`. Para reactivarlo: publicar el Web App, pegar la URL en
+> `SHEET_WEBAPP_URL`, volver a cargar `sheets.js` en `popup.html`, conectar el botón
+> en `popup.js`, agregar los `host_permissions` y restaurar el test del glue.
+
+Cuando está activo, el botón agrega una fila al final de la hoja abierta en la
+pestaña activa, con las columnas `Día | ID | Hora | Venta`:
+
+| Columna | Valor |
+|---------|-------|
+| Día | Fecha del click, `dd/mm` (reloj local) |
+| ID | `input-chat-id` (no vacío) |
+| Hora | Hora del click, `HH:MM` (24 h) |
+| Venta | `pre` para `PREPAGO` / `PRE_ESIM`; `pos` para el resto |
+
+La fila la arma `buildSheetRow()` (`sheets.js`). El valor de Venta sale de
+`SHEET_VENTA_BY_PRODUCT`, una tabla explícita: agregar un producto obliga a
+decidir pre/pos en vez de caer en un default silencioso.
+
+### Por qué Apps Script y no DOM
+
+Google Sheets dibuja las celdas en **canvas**: no hay inputs que setear como en
+el Google Form. Simular clicks/teclas sobre la grilla depende del DOM interno de
+Sheets y se rompe sin aviso. Por eso la escritura va por un **Apps Script Web
+App** pegado una sola vez en el spreadsheet:
+
+1. Abrir el Sheet → **Extensiones → Apps Script**.
+2. Pegar `apps-script/appendRow.gs`.
+3. **Implementar → Nueva implementación → Aplicación web**
+   - Ejecutar como: **Yo**
+   - Quién tiene acceso: **Cualquier persona**
+4. Copiar la URL que termina en `/exec`.
+5. Pegarla en `SHEET_WEBAPP_URL` (`sheets.js`). No hay configuración en el panel.
+
+La URL vive en el código (constante `SHEET_WEBAPP_URL`), no en `localStorage`. El
+script usa `appendRow`, que agrega debajo de la última fila **con datos**.
+
+Ojo con el acceso: "Cualquier persona" significa que quien tenga la URL puede
+agregar filas. La URL es larga y aleatoria: tratala como una clave.
+
+### Restricción: solo ese spreadsheet, cualquier pestaña
+
+El link tiene dos identificadores distintos:
+
+```
+https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/edit?gid=<GID>#gid=<GID>
+                                          └── el archivo           └── la pestaña
+```
+
+- `SPREADSHEET_ID` (`SHEET_SPREADSHEET_ID` en `sheets.js`) es **lo único que se
+  restringe**: el botón no escribe en ningún otro spreadsheet.
+- `gid` es la **pestaña** (hoja) adentro del archivo. Puede ser cualquiera y
+  viaja en el POST para que el script haga `getSheetById(gid)`. Si el link no
+  trae gid (o no existe), el script usa la primera hoja.
+- `?gid=` y `#gid=` son el mismo dato en dos formatos; `sheets.js` acepta los dos
+  y también la variante `/spreadsheets/u/<n>/d/...`.
+
+Si la pestaña activa no es ese spreadsheet, `resolveSheetEntry()` devuelve error
+y **no se hace ningún POST**. El chequeo del link va primero; después los datos
+que el operador sí puede corregir (ID del chat, producto).
+
+### Request
+
+`postSheetRow()` manda `POST` a la URL del Web App con `Content-Type:
+text/plain` (**no** `application/json`: eso dispara un preflight `OPTIONS` que
+Apps Script no responde) y este JSON:
+
+```json
+{ "gid": "584139336", "dia": "24/11", "id": "123456789", "hora": "13:45", "venta": "pos" }
+```
+
+El script responde `{ "ok": true, "hoja": "Ventas" }` o
+`{ "ok": false, "error": "…" }`. `postSheetRow()` no lanza: devuelve
+`{ ok, hoja?, error? }` y el panel muestra el resultado real. Apps Script
+redirige a `script.googleusercontent.com`, por eso ese host también hace falta
+en `host_permissions` cuando se reactive.
+
+Pruebas manuales (al reactivar): recargar la extensión y abrir el spreadsheet en
+la pestaña activa → completar el ID del chat → **Añadir al Sheet** → la fila
+aparece debajo de la última con día/hora del click. Repetir con **otra hoja**
+(otro gid) y comprobar que va a esa hoja. Con una pestaña que no es el
+spreadsheet, o sin ID del chat, tiene que avisar y no escribir.
+
+---
+
 ## Persistencia (`localStorage`)
 
 | Clave | Contenido |
@@ -612,6 +919,9 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
 - **Helper**: botón `.btn-helper` en el mismo grid (8ª celda), clase `.view-hidden`
   para esconder una vista. Es una vista **alternativa**: nunca hay un producto y el
   helper activos a la vez.
+- **Detectar de Respond**: barra `.detect-section` debajo del grid (`.btn-detect`
+  + `.detect-info`). Se esconde en la vista del helper. No es un producto: no
+  cambia `activeProduct`, sólo completa inputs.
 - **Eliminado**: `floating-button.js` y modal iframe — no reintroducir sin petición explícita.
 
 ---
@@ -640,8 +950,11 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
 
 ### Nueva etiqueta en el dropdown
 
-- [ ] `CONTACT_TAG_OPTIONS` en `popup.js` (subconjunto que el operador elige)
-- [ ] `FORM_TAGS` en `popup.js` (catálogo completo del form — la referencia)
+- [ ] `CONTACT_TAG_OPTIONS` en `popup.js` (subconjunto que el operador elige),
+      **en su lugar alfabético** (el `<select>` respeta el orden del array)
+- [ ] `FORM_TAGS` en `popup.js` (catálogo completo del form — la referencia),
+      también en orden alfabético
+- [ ] `PANEL_TAGS` en `tests/dropdown-tags.test.js` (misma lista, mismo orden)
 - [ ] Test: toda opción del dropdown existe en `FORM_TAGS`
 - [ ] No duplicar con `CONTACT_TAGS` (Reapertura / Prospección IA ya son checkboxes)
 
@@ -649,9 +962,11 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
 
 - [ ] `parsed.etiquetaDropdown` en `parser.js` (override + trim)
 - [ ] `getFieldOverrides()` en `popup.js` lo pasa como `etiquetaDropdown`
+- [ ] `getSelectedTags()` lo mete también en `parsed.etiquetas`: la etiqueta se
+      selecciona DOS veces en el form (casillas + dropdown)
 - [ ] `fillPage1.js`: `selectDropdownByHeading` con `minScore = 95` (exacto)
 - [ ] Test: la opción matchea exacta contra el catálogo real del dropdown
-- [ ] Ojo: el catálogo del dropdown del form (63) ≠ el de las casillas (88)
+- [ ] Ojo: el catálogo del dropdown del form (65) ≠ el de las casillas (90)
 
 ### Nuevo producto
 
@@ -676,6 +991,20 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
       (microtask primero). Un sleep fijo se paga completo aunque el cambio
       ya haya ocurrido, y hace que el navegador pinte el menú abierto
 
+### Cambios en la detección de respond.io
+
+- [ ] Regla pura en `respond.js` (`classifyComment`, `extractPlanFromProduct`,
+      `normalizeChatDn`, etc.) + export en el `api` del final
+- [ ] `tests/respond.test.js`: caso del comentario real (y un comentario normal
+      que NO debe matchear)
+- [ ] `tests/respond-panel.test.js`: si cambia el glue del panel, el mini-DOM
+      tiene que seguir cubriendo el botón y el volcado de inputs
+- [ ] Selector nuevo en `RESPOND_SELECTORS` + verificar contra respond.io real
+- [ ] Si cambia `PRODUCT_COMMENT_NEEDS`, revisar el auto-scroll de cada producto
+- [ ] Si cambia el catálogo del dropdown, el composer de respond tiene que
+      seguir matcheando una de las opciones de `CONTACT_TAG_OPTIONS`
+- [ ] Recargar la extensión si se tocó `manifest.json` (host_permissions)
+
 ### Cambios en manifest
 
 - [ ] JSON válido (sin comas finales)
@@ -694,12 +1023,29 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
 - [ ] Si cambia la normalización de DNs: actualizar el test de equivalencia
       con `cleanPhone()` de `parser.js`
 
+### Cambios en el registro del Sheet
+
+- [ ] Lógica pura en `sheets.js` (fila, link/gid, validación, POST) + exports
+- [ ] `tests/sheets.test.js`: fila, pre/pos, link/gid y errores del POST
+- [ ] (Reactivar) `tests/sheet-panel.test.js`: el mini-DOM monta `popup.js` y clickea el botón
+- [ ] (Reactivar) `sheets.js` en `popup.html` + botón en `popup.js` + `host_permissions`
+- [ ] `apps-script/appendRow.gs` si cambia el contrato del POST
+- [ ] Si cambia el spreadsheet habilitado: `SHEET_SPREADSHEET_ID`
+- [ ] Si cambia el deployment: `SHEET_WEBAPP_URL` (constante en `sheets.js`)
+- [ ] Recargar la extensión (cambian `host_permissions`) y volver a implementar el
+      Web App si cambia el script (**Implementar → Administrar implementaciones**)
+
 ---
 
 ## Pruebas manuales recomendadas
 
 1. Recargar extensión en `chrome://extensions`.
 2. Por cada producto: pegar datos de prueba → verificar resultado formateado y badge de faltantes.
+   - **Correo**: `Adrián@Gmail.com` → resultado `adrian@gmail.com` y aviso azul de
+     que se quitaron los acentos; `Muñoz@Gmail.com` → se conserva la ñ con aviso
+     amarillo; `ana#tag@mail.com` → alerta roja y botones Pág 1/2/3 bloqueados.
+   - **eSIM**: con `ana@hotmail.com` → alerta roja «debe ser Gmail o iCloud» y
+     botones bloqueados; con `ana@gmail.com` o `ana@icloud.com` → pasa.
 3. Botón ⎘ en cada input (requiere `clipboardRead`).
 4. Abrir Google Form → Pág 1 (Nombre → Bruno, Producto, etiquetas) / Pág 2 / Pág 3
    (Plan elegido, Usuario Backend → CHT00096, Equipo Modelo → EID).
@@ -714,10 +1060,28 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
 10. Helper → línea con DN de 9 dígitos, NIP de 5 y correo sin `@` → los tres
     tienen que marcar problema; con datos válidos → "Datos de línea correctos".
 11. Helper → nombre con etiquetas y sin etiquetas → los dos dan el nombre completo.
-12. Helper → CAC sin fecha → la fecha por defecto es el día siguiente (el martes
-    si hoy es lunes; el lunes si hoy es sábado; el martes si hoy es domingo).
+12. Helper → CAC sin fecha → la fecha por defecto es el día siguiente hábil (el
+    martes si hoy es lunes; el lunes si hoy es sábado; el martes si hoy es domingo,
+    y salta los días de `HELPER_NO_FVC_DATES`).
 13. Helper → **Limpiar** (el del helper) vacía sus textareas y su cache; recargar
     el panel conserva lo escrito.
+14. Recargar la extensión (hay `host_permissions` nuevo) y abrir
+    `https://app.respond.io/` en **otra ventana**.
+15. Abrir un chat con `Contact details` visible y clickear **Detectar de
+    Respond**: tienen que quedar el ID, el DN de chat, el plan, las dos
+    etiquetas y los comentarios (CURP, línea, dirección, CAC/EID).
+16. Repetir con el panel en una ventana y respond en otra que **no** está
+    activa: la detección no depende de la pestaña activa.
+17. Cambiar de chat y clickear **Detectar** enseguida (drawer recién abierto):
+    el plan tiene que detectarse sin recargar respond. Los campos de
+    `Contact details` renderizan en dos tiempos y la detección espera a Producto.
+18. Chat con comentarios viejos: clickear **Detectar** sin scrollear → tiene que
+    subir solo por el hilo, encontrar los comentarios y volver a la posición
+    original.
+19. Scrollear a mano hasta un comentario nuevo y volver a clickear **Detectar**:
+    lo nuevo se suma y no borra lo que ya estaba.
+20. Cambiar a otro chat y detectar: avisa que el ID es distinto para que se
+    revisen los campos que no se detectaron. **Limpiar** sigue borrando todo.
 
 ---
 
@@ -732,10 +1096,13 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
 | `tests/popup.test.js` | `popup.js`: constantes, validación, plantillas, `CONTACT_TAGS`, `CONTACT_TAG_OPTIONS`, `FORM_TAGS`, `mergeTagLabels` |
 | `tests/dropdown.test.js` | `content/utils.js`: matching de opciones y etiquetas (puro, sin DOM) |
 | `tests/helpers.test.js` | `content/helpers.js`: `fillCheckboxes` y `selectDropdownByHeading` con un mini-DOM simulado |
-| `tests/dropdown-tags.test.js` | Matching de las 38 etiquetas del panel contra el catálogo REAL del dropdown del form (63 opciones) |
+| `tests/dropdown-tags.test.js` | Matching de las 44 etiquetas del panel contra el catálogo REAL del dropdown del form (65 opciones) |
 | `tests/timing.test.js` | Tiempos de las esperas activas: que el camino feliz NO duerma (para que no se pinte el menú) |
 | `tests/helper.test.js` | `helper.js`: validación de la línea, nombre completo, bloque CAC y fecha por defecto |
 | `tests/helper-panel.test.js` | Render del helper en `popup.js`: mini-DOM + evento `input` real (smoke test del glue de DOM) |
+| `tests/respond.test.js` | `respond.js`: plan desde Producto, DN de chat, clasificación de comentarios (CURP/línea/dirección/CAC/EID), correos recortados por respond, último gana, `isTargetMet` y la espera a que `Contact details` hidrate Producto |
+| `tests/respond-panel.test.js` | Detección desde respond en `popup.js`: mini-DOM + `chrome` mockeado (otra ventana, volcado de inputs, etiquetas, errores, re-detección) |
+| `tests/sheets.test.js` | *(parkeado)* `sheets.js`: fila, pre/pos, link/gid y POST (éxito, error del script, HTTP, sin conexión) |
 
 El resto del código DOM de `content/` **no** tiene tests: se verifica a mano contra el form real.
 
@@ -830,6 +1197,24 @@ declarar en el render revienta el test.
 - Verificado: con el bug aplicado el test falla con el mismo mensaje que el
   navegador (`ReferenceError: now is not defined`).
 
+### 5. La detección leía `Contact details` antes de que hidratara Producto
+
+El drawer renderiza el ID y el teléfono primero; los campos personalizados
+(Producto) después. `detectRespondData` leía apenas existía el drawer, así que
+el plan llegaba vacío («Faltan: Plan») hasta que respond se recargaba. Ningún
+test lo veía porque `respond.js` sólo se probaba con funciones puras y con
+`fieldLines` sobre un bloque ya montado.
+
+El fix es la espera activa `readContactDetailsSettled()` (reintenta hasta que
+Producto tenga valor) más una relectura al terminar los comentarios. El test de
+regresión está en `tests/respond.test.js` → «Contact details se hidrata en dos
+tiempos»: simula el bloque de Producto que se monta 40 ms después. Verificado
+que falla con el bug aplicado (`plan` queda en `''`).
+
+**Regla que sale de acá:** en un SPA, "el contenedor existe" no significa "los
+campos están renderizados". La espera tiene que mirar el **dato** que se va a
+leer, no el contenedor.
+
 ### Reglas de proceso que fallan
 
 - **No presentar como "pedido por el usuario" algo que fue interpretación
@@ -873,10 +1258,23 @@ tiene que contar la historia del producto, no la de la depuración.
 | Dropdown de etiqueta única, sin botón `+` ni chips | Del dropdown sólo se usa una etiqueta a la vez: el `value` del select es el estado y el form recibe una sola etiqueta extra |
 | Catálogo completo (`FORM_TAGS`) aparte del subconjunto del dropdown | `FORM_TAGS` es la referencia de qué existe en el form; el dropdown es lo que el operador usa |
 | "Reapertura" simple separada de las variantes `Reapertura_*` | Son checkboxes distintos en el form; la simple es la que se usa |
-| La etiqueta del dropdown va a OTRO campo (`etiquetaDropdown`) | El form tiene dos campos distintos: casillas "Etiquetas del contacto" (88 opciones) y dropdown "¿Línea telephone...?" (63 opciones). Son catálogos diferentes |
+| La etiqueta del dropdown se manda a DOS campos (`etiquetas` + `etiquetaDropdown`) | El form pide la etiqueta del canal en las casillas "Etiquetas del contacto" (90 opciones) y en el dropdown "¿Línea telefónica...?" (65 opciones). Son catálogos distintos, pero la misma etiqueta se selecciona en los dos |
 | `minScore = 95` para el dropdown de etiquetas | Sin coincidencia exacta, "Reapertura" matchea "Reaperturas META" (prefijo) y se marca la etiqueta vecina |
 | El Helper es una **vista alternativa**, no un producto más | No rellena el Google Form: valida y formatea datos. Por eso es excluyente con la vista de producto y no entra en `PRODUCT_FIELDS` / `PRODUCT_TEMPLATES` |
 | La FVC por defecto es "el día siguiente", y saltando un día extra si hoy es sábado o domingo | Regla pedida por el operador: sábado → lunes, domingo → martes, lunes → martes |
+| Los días sin FVC (feriados/puentes) son **datos** (`HELPER_NO_FVC_DATES`), no lógica | Agregar o quitar un día es editar una entrada; no hay código temporal que recordar borrar |
 | La FVC siempre lleva el año de 4 dígitos | El destino espera `dd/mm/yyyy` |
 | Etiquetas de nombres con lista cerrada, no patrón genérico | "Carlos Alberto Primer apellido: López" (una sola línea) perdería el nombre con un patrón genérico |
 | El helper tiene su propio botón **Limpiar** | El "Limpiar" del panel está escondido en la vista del helper: sin él no había forma de vaciar los textareas |
+| Escritura al Sheet vía **Apps Script Web App**, no por DOM | Sheets dibuja las celdas en canvas: simular clicks/teclas es frágil. `appendRow` escribe debajo de la última fila con datos |
+| Restringir por `SPREADSHEET_ID`, no por `gid` | El gid identifica la **pestaña**: la feature tiene que funcionar en cualquier hoja del archivo |
+| `Content-Type: text/plain` en el POST al Web App | `application/json` dispara un preflight `OPTIONS` que Apps Script no responde |
+| `Venta` como tabla (`SHEET_VENTA_BY_PRODUCT`) | Agregar un producto obliga a decidir pre/pos en vez de caer en un default |
+| El Sheet debe estar en la pestaña activa | De ahí sale el `gid` de la hoja destino y, a la vez, es la restricción de "solo ese link" |
+| La URL del Web App va en `SHEET_WEBAPP_URL` (`sheets.js`), sin UI en el panel | El panel queda sólo con el botón de acción; la URL es un dato de deployment, no algo que el operador cambie seguido |
+| Detección de respond vía `tabs.query` + `executeScript` on-demand | El panel vive en otra ventana: no se puede depender de la pestaña activa ni cargar un content script fijo en respond |
+| Comentarios de respond de abajo hacia arriba, el último gana | Si el cliente corrigió el correo (o cualquier dato), el comentario más nuevo es el válido |
+| Auto-scroll con tope y restauración de la posición | La lista de mensajes está virtualizada: los comentarios viejos no están en el DOM. Se sube solo, pero el operador no pierde el lugar donde estaba leyendo |
+| Detectar sólo escribe campos no vacíos (merge) | Permite scrollear a mano y volver a clickear para completar sin perder lo ya detectado. **Limpiar** sigue siendo la acción explícita para borrar |
+| Para datos de línea se exige un correo con formato, no sólo `@` | Las menciones de los comentarios (`@Bruno …`) se confundirían con el correo del cliente |
+| No auto-seleccionar el producto desde respond | El texto de Producto sólo se usa para el plan; POS/LN y ESIM/CAC los decide el operador |
