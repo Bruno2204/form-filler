@@ -4,7 +4,10 @@
   "version": "1.0",
   "description": "Rellena formularios Google",
   "permissions": ["activeTab", "scripting", "sidePanel", "clipboardRead"],
-  "host_permissions": ["https://docs.google.com/forms/*"],
+  "host_permissions": [
+    "https://docs.google.com/forms/*",
+    "https://app.respond.io/*"
+  ],
   "action": {},
   "side_panel": {
     "default_path": "popup.html"

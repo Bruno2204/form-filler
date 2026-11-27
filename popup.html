@@ -128,6 +128,70 @@
         display: none !important;
       }
 
+      /* --- Detección desde respond.io --- */
+      .detect-section {
+        flex-shrink: 0;
+        margin-bottom: 12px;
+      }
+
+      .btn-detect {
+        font-family: var(--font);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        padding: 8px 10px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #ffffff;
+        background: linear-gradient(135deg, #7b1fa2, #4285f4);
+        border: none;
+        border-radius: var(--radius);
+        cursor: pointer;
+        transition:
+          filter 0.2s ease,
+          transform 0.15s ease;
+      }
+
+      .btn-detect:hover:not(:disabled) {
+        filter: brightness(1.08);
+      }
+
+      .btn-detect:active:not(:disabled) {
+        transform: scale(0.99);
+      }
+
+      .btn-detect:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+
+      .btn-detect svg {
+        flex-shrink: 0;
+      }
+
+      .detect-info {
+        min-height: 12px;
+        margin-top: 5px;
+        font-size: 10px;
+        line-height: 1.4;
+        color: var(--text-secondary);
+        word-break: break-word;
+      }
+
+      .detect-info.ok {
+        color: var(--success);
+      }
+
+      .detect-info.warn {
+        color: #a05a00;
+      }
+
+      .detect-info.error {
+        color: var(--error);
+      }
+
       /* --- Contenedor de Textareas Dinámicos --- */
       .inputs-container {
         display: flex;
@@ -511,6 +575,7 @@
         cursor: not-allowed;
         pointer-events: none;
       }
+
       #status {
         margin-top: 8px;
         font-size: 11px;
@@ -711,6 +776,32 @@
       >
         Helper
       </button>
+    </div>
+
+    <!-- Detección automática desde respond.io. Funciona con respond abierto
+         en otra ventana/pestaña: el panel lo busca por URL y le inyecta
+         respond.js. -->
+    <div class="detect-section" id="detect-section">
+      <button
+        class="btn-detect"
+        id="btn-detect"
+        type="button"
+        title="Lee el chat abierto en respond.io (en cualquier ventana)"
+      >
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path
+            d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5A6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
+          />
+        </svg>
+        Detectar de Respond
+      </button>
+      <div class="detect-info" id="detect-info"></div>
     </div>
 
     <div class="scrollable-content" id="main-content">

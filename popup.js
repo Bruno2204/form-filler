@@ -683,10 +683,12 @@ function updateActiveButtons() {
 function setHelperMode(enabled) {
   helperMode = enabled;
 
-  ['main-content', 'main-result', 'main-actions'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.classList.toggle('view-hidden', enabled);
-  });
+  ['main-content', 'main-result', 'main-actions', 'detect-section'].forEach(
+    (id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('view-hidden', enabled);
+    },
+  );
 
   const helperContainer = document.getElementById('helper-container');
   if (helperContainer) helperContainer.classList.toggle('view-hidden', !enabled);
@@ -1453,6 +1455,7 @@ if (typeof document !== 'undefined') {
     const tagSelect = getTagSelect();
     if (tagSelect) tagSelect.value = '';
     lastResult = '';
+    setDetectInfo('');
     document.getElementById('phone-alert-portar').style.display = 'none';
     document.getElementById('phone-alert-adicional').style.display = 'none';
     document.getElementById('phone-alert-contacto').style.display = 'none';
@@ -1542,6 +1545,10 @@ if (typeof document !== 'undefined') {
   // Zona auxiliar (helper)
   setupHelper();
 
+  // Detección automática desde respond.io (funciona desde otra ventana).
+  const detectBtn = document.getElementById('btn-detect');
+  if (detectBtn) detectBtn.addEventListener('click', detectFromRespond);
+
   // Asignar click a botones de producto
   document.querySelectorAll('.btn-product').forEach((btn) => {
     btn.addEventListener('click', (e) => {
@@ -1591,6 +1598,272 @@ function setStatus(message, duration = 3000) {
   setTimeout(() => {
     status.textContent = '';
   }, duration);
+}
+
+// ─── DETECCIÓN DESDE RESPOND.IO ─────────────────────────────────────────────
+//
+// El panel vive en su propia ventana y respond.io en otra. No se depende de
+// la pestaña activa: se buscan todas las pestañas de respond.io, se elige la
+// más reciente/activa y se le inyecta respond.js con chrome.scripting.
+//
+// respond.js devuelve una promesa con { ok, data, meta }. El panel sólo
+// escribe los campos que encontró: si el operador scrollea y vuelve a
+// detectar, lo nuevo se suma sin borrar lo anterior.
+
+// Pestañas de respond.io, de la más probable a la menos probable.
+async function getRespondTabs() {
+  if (typeof chrome === 'undefined' || !chrome.tabs?.query) return [];
+
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({ url: 'https://app.respond.io/*' });
+  } catch (err) {
+    tabs = [];
+  }
+
+  // Fallback: algunos permisos no dejan filtrar por URL. Se piden todas y se
+  // filtra por la URL que el host_permission permite leer.
+  if (!tabs.length) {
+    const allTabs = await chrome.tabs.query({}).catch(() => []);
+    tabs = allTabs.filter((tab) =>
+      (tab.url || '').startsWith('https://app.respond.io/'),
+    );
+  }
+
+  return tabs
+    .filter((tab) => typeof tab.id === 'number')
+    .sort((a, b) => {
+      if (a.active !== b.active) return a.active ? -1 : 1;
+      const aAccessed = a.lastAccessed || 0;
+      const bAccessed = b.lastAccessed || 0;
+      if (aAccessed !== bAccessed) return bAccessed - aAccessed;
+      return (b.id || 0) - (a.id || 0);
+    });
+}
+
+// Campos que faltan según el producto activo. No se piden CAC y EID a la vez:
+// el producto decide cuál corresponde.
+function getDetectedMissing(data) {
+  const fields = PRODUCT_FIELDS[activeProduct] || [];
+  const missing = [];
+
+  if (!data.chatId) missing.push('ID del chat');
+  if (!data.chatDn) missing.push('DN del chat');
+  if (fields.includes('plan') && !data.plan) missing.push('Plan');
+  if (fields.includes('linea') && !data.linea) missing.push('Línea');
+  if (fields.includes('curp') && !data.curp) missing.push('CURP');
+  if (fields.includes('direccion') && !data.direccion) missing.push('Dirección');
+  if (fields.includes('cac') && !data.cac) missing.push('CAC');
+  if (fields.includes('eid') && !data.eid) missing.push('EID');
+
+  return missing;
+}
+
+function setDetectInfo(message, tone) {
+  const info = document.getElementById('detect-info');
+  if (!info) return;
+  info.textContent = message || '';
+  info.classList.remove('ok', 'warn', 'error');
+  if (tone) info.classList.add(tone);
+}
+
+// Vuelca lo detectado en los inputs del panel. Los campos vacíos NO se
+// tocan: así el operador puede scrollear y volver a detectar para completar
+// datos sin perder lo anterior.
+function applyRespondData(data) {
+  const setText = (id, value) => {
+    if (value === undefined || value === null || value === '') return false;
+    const el = document.getElementById(id);
+    if (!el) return false;
+    el.value = value;
+    // Cache explícito: los campos ocultos para el producto activo no los
+    // guarda processData(), pero tienen que sobrevivir al recargar el panel.
+    localStorage.setItem(`input_cache_${id.replace(/^input-/, '')}`, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  };
+
+  setText('input-plan', data.plan);
+  setText('input-chat-id', data.chatId);
+  setText('input-chat-dn', data.chatDn);
+  setText('input-linea', data.linea);
+  setText('input-curp', data.curp);
+  setText('input-direccion', data.direccion);
+  setText('input-cac', data.cac);
+  setText('input-eid', data.eid);
+
+  // Las dos etiquetas que viajan a las casillas del form.
+  if (data.tagsFound && Array.isArray(data.tags)) {
+    const detected = data.tags.map(normalizeTagLabel);
+    CONTACT_TAGS.forEach((tag) => {
+      const el = document.getElementById(tag.id);
+      if (!el) return;
+      const present = detected.includes(normalizeTagLabel(tag.label));
+      el.checked = present;
+      localStorage.setItem(`input_cache_${tag.id}`, present ? '1' : '0');
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+
+  // La etiqueta del composer va al dropdown del panel (otro campo del form).
+  let unknownDropdown = '';
+  if (data.dropdownTag) {
+    const match = CONTACT_TAG_OPTIONS.find(
+      (option) =>
+        normalizeTagLabel(option) === normalizeTagLabel(data.dropdownTag),
+    );
+    if (match) {
+      const select = getTagSelect();
+      if (select) {
+        select.value = match;
+        saveDropdownTag(match);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    } else {
+      // El canal existe en respond pero no en el catálogo del panel. Se
+      // limpia el dropdown para no dejar una etiqueta de otro chat.
+      unknownDropdown = data.dropdownTag;
+      const select = getTagSelect();
+      if (select) {
+        select.value = '';
+        saveDropdownTag('');
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  }
+
+  processData();
+  return { unknownDropdown };
+}
+
+async function detectFromRespond() {
+  const btn = document.getElementById('btn-detect');
+  if (!btn) return;
+
+  const originalHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = 'Buscando…';
+  setDetectInfo('Buscando datos en respond.io…', '');
+  setStatus('🔎 Buscando datos en respond.io…', 60000);
+
+  try {
+    if (typeof chrome === 'undefined' || !chrome.scripting?.executeScript) {
+      throw new Error('La API de extensiones no está disponible.');
+    }
+
+    const tabs = await getRespondTabs();
+    if (!tabs.length) {
+      throw new Error(
+        'Abrí respond.io en otra pestaña (app.respond.io) y volvé a intentar.',
+      );
+    }
+
+    let detected = null;
+    let lastError = '';
+
+    for (const tab of tabs) {
+      try {
+        // El auto-scroll necesita saber qué comentarios buscar. El producto
+        // activo se pasa por un global del mundo aislado.
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: (productKey) => {
+            globalThis.__ffRespondProduct = productKey;
+          },
+          args: [activeProduct],
+        });
+
+        const results = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['respond.js'],
+        });
+
+        const candidate = results?.[0]?.result;
+        if (candidate?.ok) {
+          detected = candidate;
+          break;
+        }
+        lastError = candidate?.error || 'No se pudieron leer los datos.';
+      } catch (err) {
+        lastError = err?.message || String(err);
+      }
+    }
+
+    if (!detected) {
+      throw new Error(
+        lastError || 'No se pudieron leer los datos de respond.io.',
+      );
+    }
+
+    const previousChatId = valueOf('input-chat-id').trim();
+    const applied = applyRespondData(detected.data);
+    const missing = getDetectedMissing(detected.data);
+
+    const foundParts = [];
+    if (detected.data.chatId) foundParts.push(`ID ${detected.data.chatId}`);
+    if (detected.data.plan) foundParts.push(`plan ${detected.data.plan}`);
+    if (detected.data.linea) foundParts.push('línea');
+    if (detected.data.curp) foundParts.push('CURP');
+    if (detected.data.direccion) foundParts.push('dirección');
+    if (detected.data.cac) foundParts.push('CAC');
+    if (detected.data.eid) foundParts.push('EID');
+    if (detected.data.tags?.length) {
+      foundParts.push(`${detected.data.tags.length} etiqueta(s)`);
+    }
+    if (detected.data.dropdownTag) {
+      foundParts.push(detected.data.dropdownTag);
+    }
+
+    const notes = [];
+    if (applied.unknownDropdown) {
+      notes.push(
+        `"${applied.unknownDropdown}" no está en el dropdown del panel`,
+      );
+    }
+    if (
+      previousChatId &&
+      detected.data.chatId &&
+      previousChatId !== detected.data.chatId
+    ) {
+      notes.push(
+        `el panel tenía el chat ${previousChatId}; revisá lo que no se detectó`,
+      );
+    }
+
+    const summary = foundParts.length
+      ? foundParts.join(' · ')
+      : 'no encontré datos';
+    const chatLabel = detected.data.chatId || '?';
+
+    if (missing.length > 0) {
+      const extra = notes.length ? ` ${notes.join(' · ')}.` : '';
+      setDetectInfo(
+        `⚠ Chat ${chatLabel} · ${summary}. Faltan: ${missing.join(', ')}.${extra}`,
+        'warn',
+      );
+      setStatus(`⚠ Detectado parcial. Faltan: ${missing.join(', ')}`, 7000);
+    } else if (notes.length > 0) {
+      setDetectInfo(
+        `⚠ Chat ${chatLabel} · ${summary}. ${notes.join(' · ')}.`,
+        'warn',
+      );
+      setStatus('⚠ Datos cargados, revisá las observaciones.', 6000);
+    } else {
+      setDetectInfo(`✅ Chat ${chatLabel} · ${summary}.`, 'ok');
+      setStatus('✅ Datos detectados y cargados.', 2500);
+    }
+
+    if (detected.meta?.warnings?.length) {
+      console.warn('[respond]', detected.meta.warnings);
+    }
+  } catch (err) {
+    const message = err?.message || String(err);
+    setDetectInfo(`⚠ ${message}`, 'error');
+    setStatus(`⚠ ${message}`, 6000);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = originalHtml;
+  }
 }
 
 // Ejecuta una función del content script en la pestaña activa.
@@ -1699,6 +1972,8 @@ if (typeof module !== 'undefined' && module.exports) {
     validateEmail,
     getMissingFieldLabel,
     getCleanProductName,
+    getDetectedMissing,
+    getSelectedTags,
     markTouched,
     isTouched,
     resetTouched,
