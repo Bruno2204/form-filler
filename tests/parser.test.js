@@ -243,9 +243,11 @@ describe('parseLineaField', () => {
     expect(result.dnAdicional).toBe('');
   });
 
-  it('extracts nombreTitular from free text for ADIC_CAC', () => {
+  it('ignores free text in Datos de línea for ADIC_CAC', () => {
     const result = parseLineaField('5512345678\n5587654321\nJuan Perez', 'ADIC_CAC');
-    expect(result.nombreTitular).toBe('Juan Perez');
+    expect(result.dnMovistar).toBe('5512345678');
+    expect(result.dnContacto).toBe('5587654321');
+    expect(result.nombreTitular).toBe('');
   });
 
   it('does not set nombreTitular for non-ADIC_CAC products', () => {
@@ -552,7 +554,7 @@ describe('parseData', () => {
     const result = parseData(
       'Nombre(s): Maria\nPrimer apellido: Garcia',
       'ADIC_CAC',
-      '5512345678\n5587654321\nTitular Name',
+      '5512345678\n5587654321',
       'CAC Sur\n12345\n20/12',
       '',
       { plan: 'Plan Adicional', chatId: 'LEAD-500', dnChat: '5599999999' },
@@ -562,12 +564,28 @@ describe('parseData', () => {
     expect(result.dnChat).toBe('+525599999999');
     expect(result.dnMovistar).toBe('5512345678');
     expect(result.dnContacto).toBe('5587654321');
-    expect(result.nombreTitular).toBe('Titular Name');
+    expect(result.nombreTitular).toBe('Maria Garcia');
     expect(result.nombreCAV).toBe('CAC Sur');
     expect(result.cpCAC).toBe('12345');
     expect(result.fvc).toBe(`20/12/${CURRENT_YEAR}`);
     expect(result.esEsim).toBe(false);
     expect(result.esCAC).toBe(true);
+  });
+
+  it('ADIC_CAC toma el nombre del titular del bloque de CURP (ignora texto suelto)', () => {
+    const result = parseData(
+      'Nombre(s): Carlos Alberto\nPrimer apellido: López\nSegundo apellido: Duarte\nCURP: LODC900101HDFPRR09',
+      'ADIC_CAC',
+      '5512345678\n5587654321\nNombre Viejo',
+      '',
+      '',
+      {},
+    );
+    expect(result.nombreTitular).toBe('Carlos Alberto López Duarte');
+    expect(result.nombres).toBe('Carlos Alberto');
+    expect(result.apellido1).toBe('López');
+    expect(result.apellido2).toBe('Duarte');
+    expect(result.curp).toBe('LODC900101HDFPRR09');
   });
 
   it('representative data for PREPAGO product', () => {

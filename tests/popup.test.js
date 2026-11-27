@@ -402,6 +402,10 @@ describe('constants structure', () => {
         }
       }
     });
+
+    it('ADIC_CAC shows the CURP block (titular data)', () => {
+      expect(PRODUCT_FIELDS.ADIC_CAC).toContain('curp');
+    });
   });
 
   describe('PRODUCT_REQUIRED_FIELDS', () => {
@@ -451,6 +455,23 @@ describe('constants structure', () => {
         }
       }
     });
+
+    it('ADIC_CAC requires the CURP fields the form uses (not nombreTitular)', () => {
+      for (const field of ['nombres', 'apellido1', 'fecha', 'genero', 'lugarNacimiento', 'curp']) {
+        expect(PRODUCT_REQUIRED_FIELDS.ADIC_CAC).toContain(field);
+      }
+      // El nombre del titular sale de la CURP, así que no se pide aparte.
+      expect(PRODUCT_REQUIRED_FIELDS.ADIC_CAC).not.toContain('nombreTitular');
+    });
+
+    it('every product requires curp (siempre obligatoria)', () => {
+      for (const product of Object.keys(PRODUCT_REQUIRED_FIELDS)) {
+        expect(
+          PRODUCT_REQUIRED_FIELDS[product],
+          `${product} should require curp`
+        ).toContain('curp');
+      }
+    });
   });
 
   describe('PHONE_FIELDS', () => {
@@ -490,6 +511,29 @@ describe('validateRequiredData', () => {
       const result = validateRequiredData(validData(productKey), productKey);
       expect(result.valid).toBe(true);
       expect(result.missing).toEqual([]);
+    });
+
+    it('ADIC_CAC without CURP data → missing lists the CURP fields', () => {
+      const data = validData('ADIC_CAC', {
+        nombres: '',
+        apellido1: '',
+        fecha: '',
+        genero: '',
+        lugarNacimiento: '',
+        curp: '',
+      });
+      const result = validateRequiredData(data, 'ADIC_CAC');
+      expect(result.valid).toBe(false);
+      expect(result.missing).toEqual(
+        expect.arrayContaining([
+          'nombres',
+          'apellido1',
+          'fecha',
+          'genero',
+          'lugarNacimiento',
+          'curp',
+        ])
+      );
     });
   });
 

@@ -166,8 +166,8 @@ function parseLineaField(text, productKey) {
       return;
     }
 
-    // 4. Si no coincide, es texto descriptivo (Plan, Nombre de titular, etc.)
-    otherTexts.push(line);
+    // 4. Texto descriptivo: se ignora. El plan y el nombre del titular
+    //    tienen su propio origen (input-plan y el bloque de CURP).
   });
 
   const res = {
@@ -181,10 +181,8 @@ function parseLineaField(text, productKey) {
     nombreTitular: ''
   };
 
-  // Nombre del titular para Adición (si queda texto libre)
-  if (productKey === 'ADIC_CAC' && otherTexts.length > 0) {
-    res.nombreTitular = otherTexts.join(' ');
-  }
+  // `nombreTitular` se completa en parseData con el bloque de CURP de ADIC.
+  // El texto suelto de "Datos de línea" se ignora: la línea sólo lleva los DNs.
 
   // Asignar los teléfonos de acuerdo al tipo de producto y al orden de aparición
   if (['POS_ESIM', 'POS_CAC', 'PREPAGO'].includes(productKey)) {
@@ -284,6 +282,10 @@ function parseData(raw, productKey, lineaRawText = '', cacRawText = '', direccio
     nombreCompleto = [nombres, apellido1, apellido2].filter(Boolean).join(' ');
   }
   nombreCompleto = nombreCompleto.toUpperCase();
+  // Nombre del titular para Adición: conserva el formato del bloque de CURP
+  // (no hace falta pasarlo a mayúsculas como el "Nombre del cliente" del form).
+  const nombreDesdeCurp =
+    [nombres, apellido1, apellido2].filter(Boolean).join(' ') || nombreCompleto;
 
   const curp = (get('CURP VERIFICADO') || get('CURP')).toUpperCase();
   const fecha = get('Fecha de nacimiento') || get('FECHA NACIM') || get('FECHA_NACIMIENTO');
@@ -348,7 +350,7 @@ function parseData(raw, productKey, lineaRawText = '', cacRawText = '', direccio
       normalizePlan(planOverride.trim() || lineaData.plan || get('PLAN') || ''),
     ),
     nip: lineaData.nip || get('NIP') || '',
-    nombreTitular: lineaData.nombreTitular || get('NOMBRE TITULAR') || '',
+    nombreTitular: productKey === 'ADIC_CAC' ? nombreDesdeCurp : '',
     esEsim,
     esCAC: !!nombreCAV,
     etiquetas: Array.isArray(etiquetasOverride)
