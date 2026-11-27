@@ -4,6 +4,7 @@ import {
   extractPlanNumber,
   optionMatchScore,
   findBestOption,
+  isLineaNuevaOAdicion,
 } from '../content/utils.js';
 
 // Plain descriptions of dropdown options, as the DOM layer would build them.
@@ -22,6 +23,22 @@ describe('normalizeLabel', () => {
   it('returns an empty string for falsy input', () => {
     expect(normalizeLabel('')).toBe('');
     expect(normalizeLabel(null)).toBe('');
+  });
+});
+
+describe('isLineaNuevaOAdicion', () => {
+  it('agrupa línea nueva y adición (DN a portar "En espera")', () => {
+    expect(isLineaNuevaOAdicion('LÍNEA NUEVA')).toBe(true);
+    expect(isLineaNuevaOAdicion('Línea Nueva E-SIM')).toBe(true);
+    expect(isLineaNuevaOAdicion('LÍNEA NUEVA PREPAGO')).toBe(true);
+    expect(isLineaNuevaOAdicion('ADICIÓN')).toBe(true);
+    expect(isLineaNuevaOAdicion('Adición')).toBe(true);
+  });
+
+  it('no incluye portabilidad ni prepago', () => {
+    expect(isLineaNuevaOAdicion('PORTABILIDAD POSPAGO')).toBe(false);
+    expect(isLineaNuevaOAdicion('PORTABILIDAD PREPAGO')).toBe(false);
+    expect(isLineaNuevaOAdicion('')).toBe(false);
   });
 });
 

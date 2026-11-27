@@ -6,14 +6,17 @@
   const { SELECTORS } = window.__ff;
   const { setInput, findInputByLabel, selectDropdownOption, selectDropdownByHeading } =
     window.__ff.helpers;
-  const { isLineaNueva, gMatch, ddmmyyyyToISO } = window.__ff.utils;
+  const { isLineaNuevaOAdicion, gMatch, ddmmyyyyToISO } = window.__ff.utils;
 
   window.__ff.fillPage3 = async function (data) {
     try {
       let filled = 0;
       const failed = [];
 
-      const dnP = isLineaNueva(data.producto) ? 'En espera' : data.dnPortar;
+      // En línea nueva y adición el DN a portar todavía no existe: el form
+      // espera "En espera" (en adición la línea base del titular NO va acá;
+      // sólo el DN de contacto va en la Pág 1).
+      const dnP = isLineaNuevaOAdicion(data.producto) ? 'En espera' : data.dnPortar;
 
       if (setInput(findInputByLabel('dn a portar'), dnP)) filled++;
       if (setInput(findInputByLabel('nip'), data.nip)) filled++;
@@ -100,21 +103,11 @@
           h?.innerText?.toLowerCase().includes('en caso de ser línea nueva') ||
           h?.innerText?.toLowerCase().includes('en caso de ser linea nueva')
         ) {
-          const isLineaNuevaOAdicion =
-            data.producto === 'Linea Nueva' ||
-            data.producto === 'Linea Nueva Plan Anual' ||
-            data.producto === 'Linea Nueva Esim' ||
-            data.producto === 'Adición' ||
-            data.producto === 'Línea Nueva Prepago Esim' ||
-            data.producto === 'LÍNEA NUEVA' ||
-            data.producto === 'LÍNEA NUEVA PLAN ANUAL' ||
-            data.producto === 'LÍNEA NUEVA E-SIM' ||
-            data.producto === 'ADICIÓN' ||
-            data.producto === 'LÍNEA NUEVA PREPAGO';
+          const lineaNuevaOAdicion = isLineaNuevaOAdicion(data.producto);
           const radios = item.querySelectorAll(SELECTORS.RADIO);
           for (const radio of radios) {
             const val = radio.getAttribute('data-value')?.toLowerCase() || '';
-            const match = isLineaNuevaOAdicion
+            const match = lineaNuevaOAdicion
               ? val.includes('pidió') ||
                 val.includes('pidio') ||
                 val.includes('explícitamente') ||

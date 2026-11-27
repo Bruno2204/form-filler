@@ -24,6 +24,16 @@
       );
     },
 
+    // Adición comparte con línea nueva el "En espera" del DN a portar y el
+    // radio "En caso de ser línea nueva". No es un producto de línea nueva:
+    // sólo se agrupan para esas dos decisiones del form.
+    isLineaNuevaOAdicion(producto) {
+      return (
+        api.isLineaNueva(producto) ||
+        api.normalizeText(producto) === 'adicion'
+      );
+    },
+
     // Normalize a string for accent-insensitive, case-insensitive comparison.
     normalizeText(s) {
       if (!s) return '';
