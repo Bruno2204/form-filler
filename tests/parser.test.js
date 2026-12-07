@@ -3,6 +3,7 @@ import {
   cleanPhone,
   isEsimProduct,
   formatDnChat,
+  formatContactPhone,
   stripDiacritics,
   getInvalidEmailChars,
   normalizeEmail,
@@ -111,8 +112,38 @@ describe('formatDnChat', () => {
     expect(formatDnChat('  5512345678  ')).toBe('+525512345678');
   });
 
-  it('returns trimmed input as-is when it starts with + but not +52', () => {
-    expect(formatDnChat('+1-555-1234')).toBe('+1-555-1234');
+  it('normaliza un internacional y conserva la lada completa', () => {
+    expect(formatDnChat('+1 905-243-9316')).toBe('+19052439316');
+    expect(formatDnChat('+19052439316')).toBe('+19052439316');
+    expect(formatDnChat('19052439316')).toBe('+19052439316');
+  });
+
+  it('no pasa a +52 un número que no es mexicano', () => {
+    expect(formatDnChat('+34 612 34 56 78')).toBe('+34612345678');
+    expect(formatDnChat('+1-555-1234-567')).toBe('+15551234567');
+    expect(formatDnChat('+57 300 123 4567')).toBe('+573001234567');
+    expect(formatDnChat('+55 11 91234-5678')).toBe('+5511912345678');
+  });
+
+  it('respeta el "+52" que ya viene (no lo duplica)', () => {
+    expect(formatDnChat('+5212345678')).toBe('+5212345678');
+  });
+});
+
+describe('formatContactPhone', () => {
+  it('deja los mexicanos en 10 dígitos (sin lada)', () => {
+    expect(formatContactPhone('+525512345678')).toBe('5512345678');
+    expect(formatContactPhone('5512345678')).toBe('5512345678');
+  });
+
+  it('devuelve el internacional completo, con "+"', () => {
+    expect(formatContactPhone('+1 905-243-9316')).toBe('+19052439316');
+    expect(formatContactPhone('+19052439316')).toBe('+19052439316');
+  });
+
+  it('devuelve vacío si no hay número', () => {
+    expect(formatContactPhone('')).toBe('');
+    expect(formatContactPhone(null)).toBe('');
   });
 });
 
@@ -771,6 +802,26 @@ describe('parseData', () => {
     },
   );
 
+  it.each(['LN_ESIM', 'LN_CAC', 'PRE_ESIM'])(
+    '%s con DN de chat internacional: dnContacto es el número completo',
+    (productKey) => {
+      const result = parseData('', productKey, '', '', '', {
+        dnChat: '+1 905-243-9316',
+      });
+      expect(result.dnChat).toBe('+19052439316');
+      expect(result.dnContacto).toBe('+19052439316');
+      expect(result.dn).toBe('+19052439316');
+    },
+  );
+
+  it.each(['LN_ESIM', 'LN_CAC', 'PRE_ESIM'])(
+    '%s con DN internacional en input-linea: dnContacto completo',
+    (productKey) => {
+      const result = parseData('', productKey, '+1 905-243-9316', '', '', {});
+      expect(result.dnContacto).toBe('+19052439316');
+    },
+  );
+
   it.each(['POS_ESIM', 'POS_CAC', 'PREPAGO', 'ADIC_CAC'])(
     '%s: dnChat NO se usa como dnContacto (la regla del chat es sólo para LN)',
     (productKey) => {
@@ -825,41 +876,41 @@ describe('parseData', () => {
     expect(result.etiquetas).toEqual([]);
   });
 
-  it('devuelve la etiqueta del dropdown del panel', () => {
+  it('devuelve el canal elegido en el dropdown del panel', () => {
     const result = parseData('', 'POS_ESIM', '', '', '', {
-      etiquetaDropdown: 'GOOGLE PMAX',
+      canal: 'GOOGLE PMAX',
     });
-    expect(result.etiquetaDropdown).toBe('GOOGLE PMAX');
+    expect(result.canal).toBe('GOOGLE PMAX');
   });
 
-  it('devuelve la etiqueta del dropdown vacía cuando no hay override', () => {
+  it('devuelve el canal vacío cuando no hay override', () => {
     const result = parseData('', 'POS_ESIM');
-    expect(result.etiquetaDropdown).toBe('');
+    expect(result.canal).toBe('');
   });
 
-  it('hace trim a la etiqueta del dropdown', () => {
+  it('hace trim al canal', () => {
     const result = parseData('', 'POS_ESIM', '', '', '', {
-      etiquetaDropdown: '  Orgánico PosPago  ',
+      canal: '  Orgánico PosPago  ',
     });
-    expect(result.etiquetaDropdown).toBe('Orgánico PosPago');
+    expect(result.canal).toBe('Orgánico PosPago');
   });
 
-  it('ignora una etiqueta del dropdown que no es un string', () => {
+  it('ignora un canal que no es un string', () => {
     const result = parseData('', 'POS_ESIM', '', '', '', {
-      etiquetaDropdown: 42,
+      canal: 42,
     });
-    expect(result.etiquetaDropdown).toBe('');
+    expect(result.canal).toBe('');
   });
 
-  it('la etiqueta del dropdown viaja APARTE de las de las casillas', () => {
-    // Son dos destinos distintos en el form: las casillas de "Etiquetas
-    // del contacto" y el dropdown "¿Línea telephone...?".
+  it('el canal viaja APARTE de las etiquetas de las casillas', () => {
+    // Son dos destinos distintos en el form: las casillas "Etiquetas del
+    // contacto" y el dropdown "¿Línea telefónica a la que se comunica?".
     const result = parseData('', 'POS_ESIM', '', '', '', {
       etiquetas: ['Reapertura'],
-      etiquetaDropdown: 'GOOGLE PMAX',
+      canal: 'GOOGLE PMAX',
     });
     expect(result.etiquetas).toEqual(['Reapertura']);
-    expect(result.etiquetaDropdown).toBe('GOOGLE PMAX');
+    expect(result.canal).toBe('GOOGLE PMAX');
   });
 });
 

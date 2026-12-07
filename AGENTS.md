@@ -124,71 +124,90 @@ Convención de IDs: `input-{field}` y `group-{field}`.
 | EID | `input-eid` | text | 5 dígitos (solo productos ESIM) |
 | Etiquetas | `input-etiqueta-*` | checkbox | Reapertura / Prospección IA (visibles en **todos** los productos) |
 
-### Etiquetas del contacto
+### Etiquetas vs. canal (vocabulario)
 
-Hay **dos fuentes** de etiquetas, ambas en `popup.js` y ambas disponibles para
-**todos** los productos:
+Son **dos campos distintos** del form y no hay que mezclarlos:
 
-| Fuente | Constante | UI | Cache |
-|--------|-----------|-----|-------|
-| Checkboxes frecuentes | `CONTACT_TAGS` | `input-etiqueta-*` (checkbox) | `input_cache_{id}` = `'1'`/`'0'` |
-| Dropdown (una sola) | `CONTACT_TAG_OPTIONS` | `select-etiqueta` | `input_cache_etiqueta_extra` (label) |
+| Término | Qué es | En el form | Catálogo | En el código |
+|---------|--------|------------|----------|--------------|
+| **Etiquetas** | Casillas (checkboxes) | «Etiquetas del contacto (Selecciona todas las etiquetas que tenga el contacto)» | **88** | `QUICK_TAGS` (las 2 fijas), `CHECKBOX_TAGS` (las 88), `TAG_CATALOG` (referencia: 88 + 4 solo canal) → `parsed.etiquetas` |
+| **Canal** | Dropdown (una sola opción) | «¿Línea telefónica a la que se comunica?» | **65** | `CHANNEL_OPTIONS` (las 65 en el panel) → `parsed.canal` |
 
-`FORM_TAGS` es el **catálogo completo** de etiquetas que expone el form (90
-entradas, snapshot del form real): sirve de referencia para saber qué existe y
-para agregar opciones nuevas al dropdown. `CONTACT_TAG_OPTIONS` (44 entradas) es
-el subconjunto que el operador elige desde el dropdown.
+Los catálogos **no** son iguales: 61 en común; solo del canal,
+`Abandono Google`, `Abandono Meta`, `Convertia Google eSIM` y
+`reapertura_IA_VOZ`; solo de las casillas, las 27 `Reapertura_*`, `CCN *`,
+`Recupero *`, `Prospección IA`, etc. El panel ofrece las 65 del canal (incluye
+las 4 que no son casillas).
+
+**La pregunta de etiquetas es obligatoria en el form**: si el operador no
+marca ninguna, Google Forms no deja enviar. La extensión no lo valida (las
+etiquetas no son obligatorias en el panel); sólo rellena las que se marquen.
+
+`TAG_CATALOG` es el catálogo de **referencia** (92): las 88 de las casillas
+más las 4 que solo existen en el canal (marcadas). No es el catálogo del
+canal: sirve de referencia de qué etiquetas existen y para agregar opciones
+nuevas al dropdown (las 65 del panel están acá).
 
 Ambas listas se mantienen en **orden alfabético** (sin distinguir mayúsculas ni
 tildes): el `<select>` del panel se llena en el orden del array, así que agregar
 una etiqueta es insertarla en su lugar alfabético. `tests/popup.test.js` lo
 verifica para las dos listas.
 
-Los checkboxes **no** son campos de texto: viven en `CONTACT_TAGS`, fuera de
+### Etiquetas del contacto (casillas)
+
+| Fuente | Constante | UI | Cache |
+|--------|-----------|-----|-------|
+| Casillas fijas | `QUICK_TAGS` | `input-etiqueta-*` (checkbox) | `input_cache_{id}` = `'1'`/`'0'` |
+| Etiquetas extra detectadas | `detectedTags` | `#detected-tags` (solo lectura) | `input_cache_detected_tags` (JSON) |
+| Canal (una sola) | `CHANNEL_OPTIONS` | `select-canal` | `input_cache_canal` (label) |
+
+`detectedTags` son las etiquetas del chat de respond.io que **son casillas del
+form** pero no tienen checkbox propio en el panel (ej. `CCN 3`, `Reaperturas
+META`). Se suman a `parsed.etiquetas` y se listan bajo el dropdown para que el
+operador sepa qué se va a marcar.
+
+Los checkboxes **no** son campos de texto: viven en `QUICK_TAGS`, fuera de
 `ALL_INPUT_FIELDS` (que asume `input-{field}.value`). Su grupo nunca se oculta
 y no son obligatorios.
 
 **Cómo funcionan:**
 
-- El dropdown es un `<select>` con un placeholder (`"Sin etiqueta adicional"`) y
-  las opciones de `CONTACT_TAG_OPTIONS`. Elige **una sola** etiqueta: no hay
-  botón de agregar ni chips, el `value` del select ES el estado.
-- El placeholder (valor vacío) significa "ninguna etiqueta adicional".
-- `getSelectedTags()` combina los checkboxes (Reapertura / Prospección IA) con
-  la etiqueta del dropdown usando `mergeTagLabels()` (dedupe sin acentos ni
-  mayúsculas). **A propósito**: la etiqueta del dropdown se manda dos veces al
-  form, a las casillas y al dropdown (ver abajo).
-- **Limpiar** vacía los checkboxes, resetea el dropdown y borra el cache.
+- El dropdown del canal es un `<select>` con un placeholder (`"Sin etiqueta
+  adicional"`) y las opciones de `CHANNEL_OPTIONS`. Elige **un solo** canal: no
+  hay botón de agregar ni chips, el `value` del select ES el estado.
+- El placeholder (valor vacío) significa "ningún canal".
+- `getSelectedTags()` combina las casillas fijas, `detectedTags` y el canal con
+  `mergeTagLabels()` (dedupe sin acentos ni mayúsculas). **A propósito**: el
+  canal se manda dos veces al form, a las casillas y al dropdown (ver abajo).
+- **Limpiar** vacía las casillas, borra `detectedTags`, resetea el dropdown y
+  borra los caches (también la clave legacy `input_cache_etiqueta_extra`).
+- `readChannelCache()` migra el canal guardado con la clave vieja
+  (`input_cache_etiqueta_extra`) a `input_cache_canal`, así el operador no
+  pierde la selección al actualizar.
 
 **Reapertura ≠ variantes.** "Reapertura" a secas es una etiqueta distinta de
 `Reapertura_Caido`, `Reapertura_Nip`, `Reapertura_Prospecto`, etc. La que se usa
-siempre es la simple — por eso está en `CONTACT_TAGS` y no en el dropdown.
+siempre es la simple — por eso está en `QUICK_TAGS` y no en el canal.
 "Reaperturas META" y "Reaperturas GOOGLE" (en plural) son etiquetas **distintas**
-de "Reapertura", no sus variantes con guion bajo: ésas sí están en el dropdown.
+de "Reapertura", no sus variantes con guion bajo: ésas sí están en el canal.
 
-### La etiqueta del dropdown se manda a DOS campos del form
+### El canal se manda a DOS campos del form
 
-La etiqueta elegida en el dropdown del panel se selecciona **dos veces** en el
+El canal elegido en el dropdown del panel se selecciona **dos veces** en el
 form, a propósito:
 
 | Dato | Campo | Destino en el form |
 |------|-------|--------------------|
-| `parsed.etiquetas` (array) | Checkboxes "Etiquetas del contacto" | `fillCheckboxes` |
-| `parsed.etiquetaDropdown` (string) | Dropdown "¿Línea telefónica a la que se comunica?" (Pág 1) | `selectDropdownByHeading` |
+| `parsed.etiquetas` (array) | Casillas "Etiquetas del contacto" | `fillCheckboxes` |
+| `parsed.canal` (string) | Dropdown "¿Línea telefónica a la que se comunica?" (Pág 1) | `selectDropdownByHeading` |
 
-`getSelectedTags()` mete la etiqueta del dropdown dentro de `parsed.etiquetas`
-(merge con los checkboxes) y `getFieldOverrides()` la manda además en
-`parsed.etiquetaDropdown`. **No es un bug**: el form pide la etiqueta del canal
-en las casillas y en el dropdown.
-
-**Son catálogos DISTINTOS.** El dropdown del form tiene 65 opciones; las casillas
-tienen 90. Las que están en el dropdown y NO en las casillas:
-`Convertia Google eSIM` y `reapertura_IA_VOZ`. Las 44 opciones del panel están
-en **ambos** (verificado).
+`getSelectedTags()` mete el canal dentro de `parsed.etiquetas` (merge con las
+casillas) y `getFieldOverrides()` lo manda además en `parsed.canal`. **No es un
+bug**: el form pide el canal en las casillas y en el dropdown.
 
 El dropdown del form exige **coincidencia exacta** (`minScore = 95`): sin eso
 "Reapertura" haría match con "Reaperturas META" (prefijo, score 70) y se
-marcaría la etiqueta vecina. Las 44 opciones del panel matchean exacto (100).
+marcaría la opción vecina. Las 65 opciones del panel matchean exacto (100).
 
 El texto canónico conserva la tilde (`Prospección IA`) y el matching con el form es
 **insensible a acentos y mayúsculas** (`normalizeLabel` en `content/utils.js`), así que el
@@ -307,7 +326,8 @@ recibe `dnContacto` (segundo DN) en "DN de contacto".
 **LN (LN_ESIM, LN_CAC, PRE_ESIM) — regla de fallback en `parseData`:** el operador puede pegar un DN de contacto en `input-linea` y ese dato **no se overridea nunca**. Si no hay DN en el textarea de línea, `dnContacto` cae al `dnChat` (DN por el cual el cliente se comunica — DN Respond). Cadena de fallback:
 
 1. `lineaData.dnContacto` (primer phone en `input-linea`) si existe.
-2. `cleanPhone(dnChat)` si no hay phone en línea.
+2. `formatContactPhone(dnChat)` si no hay phone en línea (los mexicanos quedan
+   en 10 dígitos; los internacionales, completos con `+`).
 3. `cleanPhone(get('DN CONTACTO'))` (regex sobre el texto crudo) como último recurso.
 
 Misma regla aplica a `data.dn` (que se usa en `fillPage1` para el campo "DN de contacto" del Google Form).
@@ -318,7 +338,14 @@ Misma regla aplica a `data.dn` (que se usa en `fillPage1` para el campo "DN de c
 
 **Teléfonos**: `cleanPhone()` quita no-dígitos y prefijo `52` si length > 10.
 
-**DN chat**: `formatDnChat()` normaliza a `+52` + 10 dígitos.
+**DN chat**: el DN del chat **siempre trae lada** (`+xx`). `formatDnChat()` la
+respeta: si viene con `+` y no es `+52`, no se adivina ni se pasa a `+52`
+(`+1 905-243-9316` → `+19052439316`), sin recortar a los últimos 10 dígitos.
+`+521` es el "1" legado de WhatsApp en México y se reduce a `+52` + 10 dígitos.
+Sin `+`, 10 dígitos se completan con `+52`. `normalizeChatDn()` en `respond.js`
+aplica la misma regla. El DN de contacto de LN usa `formatContactPhone()` (10
+dígitos para México, número completo con `+` para el resto) y
+`isPhoneFieldInvalid()` acepta `+` + 11–15 dígitos.
 
 **Correo**: `normalizeEmail()` (minúsculas + sin acentos) y `isEmailValid()`
 (caracteres permitidos + estructura `usuario@dominio.tld`). Ver la nota de
@@ -335,8 +362,10 @@ Campos clave usados downstream:
 - `plan` → plan ya normalizado y **completo** (`PLAN PRO 20`): es lo que recibe el dropdown del form.
 - `planShort` → la forma **corta** (`PRO 20`): es lo que se muestra en "PLAN:" del resultado formateado.
 - `planRaw` → lo que escribió el operador (se usa para el preview `30 → PLAN PRO 30`).
-- `etiquetas` → array con las etiquetas de contacto marcadas, **incluida la
-  etiqueta del dropdown** (se manda también a las casillas).
+- `etiquetas` → array con las etiquetas de contacto que se mandan a las
+  casillas del form: las 2 fijas, las **extra detectadas en respond.io**
+  (`detectedTags`) y el **canal** del dropdown (que se manda también a las
+  casillas).
 - `nombreTitular` → sólo en `ADIC_CAC`; se arma con el nombre del bloque de
   CURP (`nombre(s)` + apellidos). El texto suelto de "Datos de línea" se ignora.
 
@@ -528,8 +557,8 @@ Antes se contaba un intento como un acierto y el panel podía dar un ✅ falso.
 - Radio **Producto** → `data.producto`.
 - Inputs: nombre cliente, fecha nacimiento, CURP, DN contacto, email, id lead, dn chat. En ADIC el nombre/CURP/fecha/sexo/estado son los del **titular** (salen del bloque de CURP) y el DN de contacto es el segundo DN de la línea.
 - Checkboxes **Etiquetas del contacto** → las marcadas en `data.etiquetas`.
-- Dropdown **¿Línea telefónica a la que se comunica?** → `data.etiquetaDropdown`
-  (la del dropdown del panel). Coincidencia **exacta** (`minScore = 95`): sin
+- Dropdown **¿Línea telefónica a la que se comunica?** → `data.canal`
+  (el del dropdown del panel). Coincidencia **exacta** (`minScore = 95`): sin
   ese umbral "Reapertura" matchearía "Reaperturas META". El heading del form
   termina en `&nbsp;` — `normalizeLabel` lo colapsa.
 
@@ -553,8 +582,9 @@ Antes se contaba un intento como un acierto y el panel podía dar un ✅ falso.
 - `fillCheckboxes` — marca los checkboxes de una sección (ej. "Etiquetas del contacto")
   verificando `aria-checked`. Lo que el operador no marcó se deja como esté.
   Busca en **todos** los bloques de la sección (`findQuestionBlocks`), no sólo
-  en el primero: con 90 casillas el form las reparte en varios bloques del DOM
-  y buscar uno solo dejaba tags sin marcar. `collectCheckboxes` deduplica los
+  en el primero: el form puede repartir las casillas en varios bloques del DOM
+  y buscar uno solo dejaba tags sin marcar (hoy las 88 vienen en uno, pero la
+  regla sigue). `collectCheckboxes` deduplica los
   elementos repetidos (el selector de bloques matchea la misma pregunta dos
   veces: contenedor `CP1oW` + hijo `geS5n`).
 - `findQuestionBlock`, `findQuestionBlocks`, `collectCheckboxes`, `toggleCheckbox` — supporting de los anteriores.
@@ -695,9 +725,9 @@ pestaña que no está activa.
 |------|-------------------|---------------------|
 | ID del chat | `Contact details` → texto `ID: 563981990` (fallback: URL `/inbox/<id>`) | `input-chat-id` |
 | DN de chat | `[data-read-only-field-id="phone"] input` | `input-chat-dn` (`+52…`) |
-| Producto | bloque `[data-read-only-field-id]` cuya etiqueta contiene `Producto` | `input-plan` (sólo el número/plan) |
-| Tags del contacto | `[data-pendo="messages-add-tag"] .v-chip` | checkboxes `Reapertura` / `Prospección IA` |
-| Canal del composer | `[data-pendo="messages-message-composer-channel-switcher"]` (label "Reaperturas GOOGLE - to: …") | `select-etiqueta` (se corta en `- to:`) |
+| Producto | bloque `[data-read-only-field-id]` cuya etiqueta contiene `Producto` (valor en `txt-body` o en el `input`) | `input-plan` (sólo el número/plan) |
+| Tags del contacto | `[data-pendo="messages-add-tag"] .v-chip` | casillas fijas (`QUICK_TAGS`) + etiquetas extra (`detectedTags`) |
+| Canal del composer | `[data-pendo="messages-message-composer-channel-switcher"]` (label "Reaperturas GOOGLE - to: …") | `select-canal` (se corta en `- to:`) |
 | CURP / línea / dirección / CAC / EID | comentarios `[data-pw="comment-bubble"]` | `input-curp`, `input-linea`, `input-direccion`, `input-cac`, `input-eid` |
 
 El valor de cada bloque de `Contact details` se lee por **estructura**
@@ -707,21 +737,39 @@ etiqueta para el valor), no sólo por `innerText`: respond puede devolver
 vacío (fue el bug de "nueva 20 eSIM" sin plan). El fallback posicional queda
 para layouts viejos.
 
-Si `Contact details` está cerrado, se clickea `[data-pw="btn-toggle-contact-drawer"]`
-y se espera a que aparezca el drawer. Las etiquetas se comparan sin acentos ni
-mayúsculas (`normalizeLabel`), igual que en el form. La etiqueta del composer se
-busca en `CONTACT_TAG_OPTIONS`; si no está, se limpia el dropdown y se avisa
-(no se inventa una opción).
+**Cuando el campo está en modo edición (Vuetify) el valor NO está en
+`txt-body`**: el bloque trae un `<input>` (o `<textarea>`) y el dato vive en
+`input.value` — por ejemplo `value="nueva 11 eSIM"`. `fieldInputValue()` lo lee
+y se usa cuando `fieldLines()` no encontró valor. Es el caso que dejaba
+«Faltan: Plan» con cualquier plan: el caption se encontraba, pero el valor
+parecía vacío.
 
-**El drawer se hidrata en dos tiempos.** Primero renderiza el ID y el teléfono;
-los campos personalizados (Producto) aparecen después. Leer apenas existe el
-drawer dejaba el plan vacío: la detección funcionaba pero «Faltan: Plan», y
-recién al recargar respond tomaba el valor. Por eso `detectRespondData` usa
-`readContactDetailsSettled()`: reintenta hasta que Producto tenga valor (hasta
-900 ms; si el bloque ya está montado y vacío, corta a los 250 ms). Además, al
-terminar de recorrer los comentarios se **vuelve a leer** `Contact details` y se
-completa lo que faltaba, porque el hilo puede tardar en scrollear. Los valores
-vacíos nunca pisan a los ya leídos.
+Si `Contact details` está cerrado, se clickea `[data-pw="btn-toggle-contact-drawer"]`
+y se espera a que aparezca el drawer. Las etiquetas de los campos de
+`Contact details` se comparan sin acentos ni mayúsculas (`normalizeLabel`),
+igual que en el form. El canal del composer se busca en `CHANNEL_OPTIONS`; si
+no está, se limpia el dropdown y se avisa (no se inventa una opción).
+
+**Etiquetas del chat: coincidencia EXACTA.** `readTags()` devuelve el texto de
+los chips. `applyRespondData()` se queda sólo con las que están en
+`CHECKBOX_TAGS` (las 88 casillas del form) comparando con `===`: `CCN 3` entra;
+`ccn 3` o `tagrandom1234` no. Las dos fijas (Reapertura, Prospección IA) marcan
+sus checkboxes; el resto va a `detectedTags` y se manda a las casillas del
+form. Las 4 de `CANAL_ONLY_TAGS` se ignoran como casilla. Bajo el dropdown se
+muestra `Del chat: …` con lo detectado, y **Limpiar** lo borra.
+
+**El drawer puede hidratarse en dos tiempos.** Primero renderiza el ID y el
+teléfono; los campos personalizados (Producto) pueden aparecer después. Por eso
+`detectRespondData` usa `readContactDetailsSettled()`: reintenta hasta que
+Producto tenga valor (hasta 900 ms; si el bloque ya está montado y vacío, corta
+a los 250 ms). Además, al terminar de recorrer los comentarios se **vuelve a
+leer** `Contact details` y se completa lo que faltaba, porque el hilo puede
+tardar en scrollear. Los valores vacíos nunca pisan a los ya leídos.
+
+Esperar no alcanza si el valor **nunca** aparece como texto: en este DOM Producto
+estaba montado desde los 0 ms con el valor en `input.value` (ver
+`fieldInputValue()` más arriba). Eso se comprobó con una captura temporal del DOM
+que ya se retiró.
 
 ### Plan desde el campo Producto
 
@@ -751,12 +799,25 @@ gana. Si el cliente cambió el correo, se queda el último bloque de línea.
 |------|-------|
 | **CURP** | Contiene `CURP` + token de CURP o etiquetas `Nombre(s):`. Se guarda el bloque entero. |
 | **EID** | Un único dato de 5 dígitos (se tolera `EID: 12345`). |
-| **Línea** | Tiene un correo válido (`usuario@dominio.tld`). Se extraen DNs de 10 dígitos, NIP de 4 y el correo respetando el orden de las líneas (máx. 2 DNs y 1 NIP, que es lo que usa el parser). El `@` solo no alcanza: las menciones tipo `@Bruno` no son datos de línea. |
+| **Línea** | Tiene un correo válido (`usuario@dominio.tld`) o es un comentario que **sólo** trae datos de línea (NIP, DNs y la vigencia): `5821 AL 09-12-26` → `5821`. Se extraen DNs de 10 dígitos, NIP de 4 y el correo respetando el orden de las líneas (máx. 2 DNs y 1 NIP, que es lo que usa el parser). El `@` solo no alcanza: las menciones tipo `@Bruno` no son datos de línea. |
 | **CAC** | Nombre + CP (4-5 dígitos) + fecha `dd/mm[/yy|/yyyy]`. La fecha es la señal que lo distingue de una dirección. Soporta también el formato con la dirección en una línea (`Calle: … Cp: 83170`). |
 | **Dirección** | Calle + CP (4-5 dígitos) + colonia, con o sin `ext`/`int` en el medio. Se limpian las etiquetas `Calle:`/`Colonia:`/`CP:` y `ext 1`/`int 27` quedan como `1`/`27`. Rechaza fechas y correos. |
 
 Los comentarios normales (`Si pero aqui dimos mucha vuelta con el plan`,
 `La nip esta vencida`, etc.) no matchean y se ignoran.
+
+#### Datos de línea repartidos en varios comentarios
+
+El cliente suele contestar el NIP (`5821 AL 09-12-26`) en un mensaje y el
+correo / DN en otro. Por eso los datos de línea **se combinan**, no se pisan:
+`mergeLineaData()` completa con el comentario viejo lo que al nuevo le falta
+(DNs, NIP o correo) y el nuevo manda cuando ya trae el dato. El valor final se
+rearma como DNs → NIP → correo, que es el orden que espera `parseLineaField`.
+
+Para que esto no corte el auto-scroll antes de tiempo, `isTargetMet()` sólo da
+la línea por completa cuando el texto detectado incluye un correo: un
+comentario con sólo el NIP ya se detecta (y se ve en el panel), pero el hilo
+sigue subiendo a buscar el correo.
 
 #### Correos recortados
 
@@ -801,7 +862,7 @@ detectó (no se limpia automáticamente; para eso está **Limpiar**).
 
 | Archivo | Qué cubre |
 |---------|-----------|
-| `tests/respond.test.js` | Funciones puras: plan desde Producto, normalización de DN, clasificación de comentarios, último gana, CAC/dirección/EID, correos recortados, `isTargetMet`. |
+| `tests/respond.test.js` | Funciones puras: plan desde Producto, normalización de DN, clasificación de comentarios (CAC/dirección/EID, NIP suelto y `mergeLineaData`), último gana, correos recortados, `isTargetMet`. |
 | `tests/respond-panel.test.js` | Glue del panel con mini-DOM + `chrome` mockeado: pestaña en otra ventana, volcado de inputs, checkboxes, dropdown, faltantes, errores, re-detección incremental. |
 
 Los selectores de respond.io son un snapshot de la app real: si respond cambia
@@ -904,7 +965,9 @@ spreadsheet, o sin ID del chat, tiene que avisar y no escribir.
 | `active_product` | Clave de producto activo |
 | `input_cache_{field}` | Valor de cada input (`plan`, `linea`, `curp`, …) |
 | `input_cache_{input-etiqueta-*}` | Estado de cada checkbox de etiquetas (`'1'` / `'0'`) |
-| `input_cache_etiqueta_extra` | Etiqueta elegida en el dropdown (un label) |
+| `input_cache_canal` | Canal elegido en el dropdown (un label) |
+| `input_cache_detected_tags` | Etiquetas extra detectadas en respond.io (JSON array de labels de casilla) |
+| `input_cache_etiqueta_extra` | *(legacy)* clave vieja del canal; `readChannelCache()` la migra a `input_cache_canal` |
 | `input_cache_helper-{field}` | Valor de cada textarea del helper (`helper-linea`, `helper-nombres`, `helper-cac`) |
 
 Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en chat-id / chat-dn / eid al cargar.
@@ -940,33 +1003,34 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
 - [ ] `content/` si debe rellenar un campo del form
 - [ ] Validación inline si aplica (teléfono, EID, etc.)
 
-### Nuevo checkbox (etiqueta de contacto)
+### Nueva casilla de etiqueta (etiqueta de contacto)
 
-- [ ] `CONTACT_TAGS` en `popup.js` (id + label canónico con tilde)
+- [ ] `QUICK_TAGS` en `popup.js` (id + label canónico con tilde)
 - [ ] HTML: `input-etiqueta-*` en `group-etiquetas` + estilo `.checkbox-item`
 - [ ] Cache `input_cache_{id}` y reset en **Limpiar**
 - [ ] `parsed.etiquetas` (array) y `fillCheckboxes` en `content/helpers.js`
 - [ ] Test de matching con y sin tilde
 
-### Nueva etiqueta en el dropdown
+### Nueva opción del canal (dropdown)
 
-- [ ] `CONTACT_TAG_OPTIONS` en `popup.js` (subconjunto que el operador elige),
+- [ ] `CHANNEL_OPTIONS` en `popup.js` (las 65 del canal; el operador elige una),
       **en su lugar alfabético** (el `<select>` respeta el orden del array)
-- [ ] `FORM_TAGS` en `popup.js` (catálogo completo del form — la referencia),
+- [ ] `TAG_CATALOG` en `popup.js` (referencia: casillas + las 4 solo canal),
       también en orden alfabético
-- [ ] `PANEL_TAGS` en `tests/dropdown-tags.test.js` (misma lista, mismo orden)
-- [ ] Test: toda opción del dropdown existe en `FORM_TAGS`
-- [ ] No duplicar con `CONTACT_TAGS` (Reapertura / Prospección IA ya son checkboxes)
+- [ ] `CHANNEL_PANEL` en `tests/dropdown-tags.test.js` (misma lista, mismo orden)
+- [ ] Test: toda opción del canal existe en `TAG_CATALOG`
+- [ ] No duplicar con `QUICK_TAGS` (Reapertura / Prospección IA ya son casillas)
 
-### Etiqueta del dropdown hacia el form
+### Canal hacia el form
 
-- [ ] `parsed.etiquetaDropdown` en `parser.js` (override + trim)
-- [ ] `getFieldOverrides()` en `popup.js` lo pasa como `etiquetaDropdown`
-- [ ] `getSelectedTags()` lo mete también en `parsed.etiquetas`: la etiqueta se
+- [ ] `parsed.canal` en `parser.js` (override + trim)
+- [ ] `getFieldOverrides()` en `popup.js` lo pasa como `canal`
+- [ ] `getSelectedTags()` lo mete también en `parsed.etiquetas`: el canal se
       selecciona DOS veces en el form (casillas + dropdown)
 - [ ] `fillPage1.js`: `selectDropdownByHeading` con `minScore = 95` (exacto)
-- [ ] Test: la opción matchea exacta contra el catálogo real del dropdown
-- [ ] Ojo: el catálogo del dropdown del form (65) ≠ el de las casillas (90)
+- [ ] Test: la opción matchea exacta contra el catálogo real del canal
+- [ ] Ojo: el catálogo del canal del form (65) ≠ el de las casillas (88)
+- [ ] Si cambia el `<select>`: `CHANNEL_CACHE_KEY` + migración en `readChannelCache()`
 
 ### Nuevo producto
 
@@ -1001,8 +1065,10 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
       tiene que seguir cubriendo el botón y el volcado de inputs
 - [ ] Selector nuevo en `RESPOND_SELECTORS` + verificar contra respond.io real
 - [ ] Si cambia `PRODUCT_COMMENT_NEEDS`, revisar el auto-scroll de cada producto
-- [ ] Si cambia el catálogo del dropdown, el composer de respond tiene que
-      seguir matcheando una de las opciones de `CONTACT_TAG_OPTIONS`
+- [ ] Si cambia el catálogo del canal, el composer de respond tiene que
+      seguir matcheando una de las opciones de `CHANNEL_OPTIONS`
+- [ ] Si cambia el catálogo de casillas: `CHECKBOX_TAGS` (y el test de las
+      etiquetas del chat con coincidencia exacta)
 - [ ] Recargar la extensión si se tocó `manifest.json` (host_permissions)
 
 ### Cambios en manifest
@@ -1073,8 +1139,9 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
 16. Repetir con el panel en una ventana y respond en otra que **no** está
     activa: la detección no depende de la pestaña activa.
 17. Cambiar de chat y clickear **Detectar** enseguida (drawer recién abierto):
-    el plan tiene que detectarse sin recargar respond. Los campos de
-    `Contact details` renderizan en dos tiempos y la detección espera a Producto.
+    el plan tiene que detectarse sin recargar respond. El valor de Producto
+    puede estar en `txt-body` o en el `input` (modo edición de Vuetify): las dos
+    formas tienen que dar el plan.
 18. Chat con comentarios viejos: clickear **Detectar** sin scrollear → tiene que
     subir solo por el hilo, encontrar los comentarios y volver a la posición
     original.
@@ -1093,14 +1160,14 @@ Migración legacy: si `input_cache_eid` contiene saltos de línea, se reparte en
 |---------|-----------|
 | `tests/e2e.test.js` | Cadena completa: datos crudos → `parseData` → resultado formateado (texto exacto esperado) |
 | `tests/parser.test.js` | `parser.js`: parseo, `normalizePlan`, plan aliases, `formatPlanForOutput`, overrides |
-| `tests/popup.test.js` | `popup.js`: constantes, validación, plantillas, `CONTACT_TAGS`, `CONTACT_TAG_OPTIONS`, `FORM_TAGS`, `mergeTagLabels` |
+| `tests/popup.test.js` | `popup.js`: constantes, validación, plantillas, `QUICK_TAGS`, `CHANNEL_OPTIONS`, `TAG_CATALOG`, `mergeTagLabels`, migración del cache del canal |
 | `tests/dropdown.test.js` | `content/utils.js`: matching de opciones y etiquetas (puro, sin DOM) |
 | `tests/helpers.test.js` | `content/helpers.js`: `fillCheckboxes` y `selectDropdownByHeading` con un mini-DOM simulado |
-| `tests/dropdown-tags.test.js` | Matching de las 44 etiquetas del panel contra el catálogo REAL del dropdown del form (65 opciones) |
+| `tests/dropdown-tags.test.js` | Matching de los 65 canales del panel contra el catálogo REAL del dropdown del form (65 opciones) |
 | `tests/timing.test.js` | Tiempos de las esperas activas: que el camino feliz NO duerma (para que no se pinte el menú) |
 | `tests/helper.test.js` | `helper.js`: validación de la línea, nombre completo, bloque CAC y fecha por defecto |
 | `tests/helper-panel.test.js` | Render del helper en `popup.js`: mini-DOM + evento `input` real (smoke test del glue de DOM) |
-| `tests/respond.test.js` | `respond.js`: plan desde Producto, DN de chat, clasificación de comentarios (CURP/línea/dirección/CAC/EID), correos recortados por respond, último gana, `isTargetMet` y la espera a que `Contact details` hidrate Producto |
+| `tests/respond.test.js` | `respond.js`: plan desde Producto (texto o `input`), DN de chat, clasificación de comentarios (CURP/línea/dirección/CAC/EID, NIP suelto y `mergeLineaData`), correos recortados por respond, último gana, `isTargetMet` y la espera a que `Contact details` hidrate Producto |
 | `tests/respond-panel.test.js` | Detección desde respond en `popup.js`: mini-DOM + `chrome` mockeado (otra ventana, volcado de inputs, etiquetas, errores, re-detección) |
 | `tests/sheets.test.js` | *(parkeado)* `sheets.js`: fila, pre/pos, link/gid y POST (éxito, error del script, HTTP, sin conexión) |
 
@@ -1197,23 +1264,34 @@ declarar en el render revienta el test.
 - Verificado: con el bug aplicado el test falla con el mismo mensaje que el
   navegador (`ReferenceError: now is not defined`).
 
-### 5. La detección leía `Contact details` antes de que hidratara Producto
+### 5. El plan faltaba porque Producto se renderiza como `<input>`, no como texto
 
-El drawer renderiza el ID y el teléfono primero; los campos personalizados
-(Producto) después. `detectRespondData` leía apenas existía el drawer, así que
-el plan llegaba vacío («Faltan: Plan») hasta que respond se recargaba. Ningún
-test lo veía porque `respond.js` sólo se probaba con funciones puras y con
-`fieldLines` sobre un bloque ya montado.
+Síntoma: «Faltan: Plan» en todos los productos; al recargar respond aparecía.
+`extractPlanFromProduct()` estaba bien: lo que llegaba vacío era `productText`.
 
-El fix es la espera activa `readContactDetailsSettled()` (reintenta hasta que
-Producto tenga valor) más una relectura al terminar los comentarios. El test de
-regresión está en `tests/respond.test.js` → «Contact details se hidrata en dos
-tiempos»: simula el bloque de Producto que se monta 40 ms después. Verificado
-que falla con el bug aplicado (`plan` queda en `''`).
+**La primera hipótesis fue que el drawer se hidrataba tarde**, y se agregó la
+espera `readContactDetailsSettled()`. Una captura temporal del DOM (pasos a 0,
+169, 421 y 938 ms + el HTML del bloque; ya se retiró) la descartó: los cuatro
+pasos daban `drawerFound: true`, 18 bloques y `productText: ""`. El HTML del
+bloque Producto tenía `<input ... value="nueva 11 eSIM">`: respond usa un campo
+Vuetify editable y el dato **no está en `txt-body`**.
 
-**Regla que sale de acá:** en un SPA, "el contenedor existe" no significa "los
-campos están renderizados". La espera tiene que mirar el **dato** que se va a
-leer, no el contenedor.
+Fix: `fieldInputValue()` (lee `input.value` / `textarea.value`) y el producto se
+arma con `info.value || fieldInputValue(block)`. La espera se mantuvo como
+defensa para el drawer recién abierto.
+
+El test de regresión está en `tests/respond.test.js` → «lee el plan cuando
+Producto se renderiza como input (Vuetify)». Verificado que falla con el bug
+aplicado (`plan` queda en `''`).
+
+**Reglas que salen de acá:**
+
+- Un formulario editable no siempre expone el valor como texto: hay que leer
+  también el control (`input`/`textarea`).
+- Una hipótesis de timing no se da por confirmada sin medirla: sin los cuatro
+  pasos y el HTML del bloque se hubiera seguido agrandando la espera sin
+  arreglar nada. La captura fue temporal y se retiró cuando terminó el
+  diagnóstico; si hace falta otra vez, se vuelve a escribir.
 
 ### Reglas de proceso que fallan
 
@@ -1255,11 +1333,13 @@ tiene que contar la historia del producto, no la de la depuración.
 | Texto canónico con tilde + matching insensible a acentos | El form puede cambiar "Prospección" por "Prospeccion" |
 | Las etiquetas NO van en el Resultado Formateado | Solo se usan para el Google Form |
 | Checkboxes de etiquetas fuera de `ALL_INPUT_FIELDS` | Ese array asume inputs de texto |
-| Dropdown de etiqueta única, sin botón `+` ni chips | Del dropdown sólo se usa una etiqueta a la vez: el `value` del select es el estado y el form recibe una sola etiqueta extra |
-| Catálogo completo (`FORM_TAGS`) aparte del subconjunto del dropdown | `FORM_TAGS` es la referencia de qué existe en el form; el dropdown es lo que el operador usa |
-| "Reapertura" simple separada de las variantes `Reapertura_*` | Son checkboxes distintos en el form; la simple es la que se usa |
-| La etiqueta del dropdown se manda a DOS campos (`etiquetas` + `etiquetaDropdown`) | El form pide la etiqueta del canal en las casillas "Etiquetas del contacto" (90 opciones) y en el dropdown "¿Línea telefónica...?" (65 opciones). Son catálogos distintos, pero la misma etiqueta se selecciona en los dos |
-| `minScore = 95` para el dropdown de etiquetas | Sin coincidencia exacta, "Reapertura" matchea "Reaperturas META" (prefijo) y se marca la etiqueta vecina |
+| Dropdown de canal único, sin botón `+` ni chips | Del dropdown sólo se usa un canal a la vez: el `value` del select es el estado y el form recibe una sola opción |
+| Catálogo de las casillas (`TAG_CATALOG`) aparte del subconjunto del canal | `TAG_CATALOG` es la referencia de qué etiquetas existen en las casillas; `CHANNEL_OPTIONS` es lo que el operador elige en el dropdown |
+| "Reapertura" simple separada de las variantes `Reapertura_*` | Son casillas distintas en el form; la simple es la que se usa |
+| El canal se manda a DOS campos (`etiquetas` + `canal`) | El form pide el canal en las casillas "Etiquetas del contacto" (88 opciones) y en el dropdown "¿Línea telefónica...?" (65 opciones). Son catálogos distintos, pero la misma etiqueta se selecciona en los dos |
+| `minScore = 95` para el dropdown del canal | Sin coincidencia exacta, "Reapertura" matchea "Reaperturas META" (prefijo) y se marca la opción vecina |
+| Vocabulario "etiquetas" (casillas) vs. "canal" (dropdown) | Son dos campos distintos del form con catálogos distintos (88 vs 65). Llamar a los dos "etiquetas" hacía confundir `FORM_TAGS` (hoy `TAG_CATALOG`) con el catálogo del dropdown |
+| Clave de cache `input_cache_canal` con migración desde `input_cache_etiqueta_extra` | Renombrar la clave sin migrar borraba el canal elegido por el operador al recargar el panel |
 | El Helper es una **vista alternativa**, no un producto más | No rellena el Google Form: valida y formatea datos. Por eso es excluyente con la vista de producto y no entra en `PRODUCT_FIELDS` / `PRODUCT_TEMPLATES` |
 | La FVC por defecto es "el día siguiente", y saltando un día extra si hoy es sábado o domingo | Regla pedida por el operador: sábado → lunes, domingo → martes, lunes → martes |
 | Los días sin FVC (feriados/puentes) son **datos** (`HELPER_NO_FVC_DATES`), no lógica | Agregar o quitar un día es editar una entrada; no hay código temporal que recordar borrar |

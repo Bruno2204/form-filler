@@ -353,8 +353,8 @@
         cursor: pointer;
       }
 
-      /* Dropdown de etiquetas del contacto */
-      .select-etiqueta {
+      /* Dropdown del canal (¿Línea telefónica a la que se comunica?) */
+      .select-canal {
         font-family: var(--font);
         flex: 1;
         min-width: 0;
@@ -370,10 +370,19 @@
         transition: border-color 0.2s;
       }
 
-      .select-etiqueta:focus {
+      .select-canal:focus {
         border-color: var(--primary);
         background-color: #ffffff;
         box-shadow: 0 0 0 2px rgba(66, 133, 244, 0.1);
+      }
+
+      /* Etiquetas extra detectadas del chat (solo lectura: van a las casillas) */
+      .detected-tags {
+        margin-top: 4px;
+        font-size: 11px;
+        line-height: 1.35;
+        color: var(--text-secondary);
+        word-break: break-word;
       }
 
       /* --- Zona de Resultado Final --- */
@@ -1065,12 +1074,15 @@
               <span>Prospección IA</span>
             </label>
           </div>
-          <!-- Dropdown con el resto de etiquetas del form (una sola) -->
+          <!-- CANAL: dropdown "¿Línea telefónica a la que se comunica?"
+               (una sola opción; es un campo aparte de las casillas) -->
           <div class="input-row">
-            <select id="select-etiqueta" class="select-etiqueta">
+            <select id="select-canal" class="select-canal">
               <option value="">Sin etiqueta adicional</option>
             </select>
           </div>
+          <!-- Etiquetas extra detectadas en respond.io (se mandan a las casillas) -->
+          <div class="detected-tags" id="detected-tags" hidden></div>
         </div>
       </div>
     </div>

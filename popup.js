@@ -159,18 +159,20 @@ const ALL_INPUT_FIELDS = [
   'eid',
 ];
 
-// Etiquetas de la sección "Etiquetas del contacto" del Google Form.
+// ETIQUETAS: las dos casillas fijas de la sección "Etiquetas del contacto"
+// del Google Form (Reapertura y Prospección IA).
 // Son checkboxes, no inputs de texto: por eso viven fuera de
 // ALL_INPUT_FIELDS (que asume campos de texto) y su grupo nunca se
 // oculta — están disponibles para todos los productos.
-const CONTACT_TAGS = [
+const QUICK_TAGS = [
   { id: 'input-etiqueta-reapertura', label: 'Reapertura' },
   { id: 'input-etiqueta-prospeccion-ia', label: 'Prospección IA' },
 ];
 
-// Opciones del dropdown de etiquetas de contacto.
-// Son la "cola larga" del form: las dos de arriba (Reapertura, Prospección
-// IA) son las más usadas y por eso quedan como checkboxes visibles.
+// CANAL: opciones del dropdown "¿Línea telefónica a la que se comunica?"
+// (Pág 1). Es un campo DISTINTO de las casillas "Etiquetas del contacto":
+// el form tiene dos catálogos (65 opciones de canal, 90 casillas). El panel
+// ofrece las 65 del canal; el operador elige una sola.
 //
 // El texto es el ETIQUETADO CANÓNICO del form (con tildes y mayúsculas tal
 // como aparecen). El matching contra el DOM normaliza ambos lados
@@ -178,15 +180,23 @@ const CONTACT_TAGS = [
 // "Prospeccion IA" el match sigue funcionando.
 // Ordenadas alfabéticamente (sin distinguir mayúsculas ni tildes): es el
 // orden en que se muestran en el `<select>` del panel.
-const CONTACT_TAG_OPTIONS = [
+const CHANNEL_OPTIONS = [
   'Abandono Google',
   'Abandono Meta',
   'Adición Pospago',
+  'ADQUISITION',
+  'ADQUISITION B Pospago',
+  'ADQUISITION Pospago',
+  'Afiliado ActualS 4',
   'AI Pospago',
+  'Amazon',
   'BOTÓN FLOTANTE ESIM',
   'Competitors Pospago Integral',
   'Competitors V2',
+  'Concentra 5',
+  'Convertia Google eSIM',
   'Dayparting Pospago Integral',
+  'DIBBI-Meta',
   'DN BOTÓN FLOTANTE',
   'DN PMAX',
   'DN SEM - 1',
@@ -209,26 +219,41 @@ const CONTACT_TAG_OPTIONS = [
   'GOOGLE EXACTA RMKT PB',
   'GOOGLE MOVISTAR ABT BRAND',
   'GOOGLE MOVISTAR RMKT BRAND',
+  'Google plan 16',
+  'Google Plan 20',
+  'Google Plan 30',
   'GOOGLE PMAX',
   'Google RMK Pro 11',
+  'HAVAS',
   'LKL WSP Pospago Integral',
+  'Meta plan 16',
+  'Meta Pospago Dispositivo',
   'NUEVO - MOVISTAR RMKT BRND',
+  'Nuevo SEM - 4',
+  'Orgánico META pospago',
   'Orgánico PosPago',
+  'Orgánico PosPago Pop up',
   'Piloto CAPI B Integral',
   'Plan Pro 13 RMK',
+  'Prepago Google',
+  'Prepago Mailing',
   'Prepago Organico',
   'Prospecting Pospago Integral',
+  'reapertura_IA_VOZ',
   'Reaperturas GOOGLE',
   'Reaperturas META',
+  'RMK Pospago',
   'Telefónica',
   'TREBBEL',
   'Volumen Pospago Integral',
 ];
 
-// Catálogo COMPLETO de etiquetas que expone la sección "Etiquetas del
-// contacto" del Google Form (Pág 1). No todas se ofrecen en el dropdown:
-// esta lista es la referencia para saber qué existe en el form y para
-// agregar opciones nuevas.
+// ETIQUETAS: catálogo de referencia de las etiquetas del form (Pág 1).
+// Son las 88 de las casillas "Etiquetas del contacto" MÁS las 4 que solo
+// existen en el CANAL (dropdown "¿Línea telefónica…?"), marcadas abajo:
+// 92 en total. No confundir con CHANNEL_OPTIONS, que son las 65 del canal.
+// Sirve de referencia de qué existe en el form y para agregar opciones al
+// dropdown del canal (las 65 del panel están acá).
 //
 // Snapshot tomado del form real. Si el form cambia, actualizar acá.
 //
@@ -237,8 +262,10 @@ const CONTACT_TAG_OPTIONS = [
 // La que se usa siempre es la simple.
 // Orden alfabético (sin distinguir mayúsculas ni tildes) para ubicar rápido
 // una etiqueta al comparar contra el form.
-const FORM_TAGS = [
+const TAG_CATALOG = [
+  // Solo canal: ya no está en las casillas.
   'Abandono Google',
+  // Solo canal: ya no está en las casillas.
   'Abandono Meta',
   'Adición Pospago',
   'ADQUISITION',
@@ -254,6 +281,8 @@ const FORM_TAGS = [
   'Competitors Pospago Integral',
   'Competitors V2',
   'Concentra 5',
+  // Solo canal: no existe en las casillas.
+  'Convertia Google eSIM',
   'Dayparting Pospago Integral',
   'DIBBI-Meta',
   'DN BOTÓN FLOTANTE',
@@ -310,6 +339,8 @@ const FORM_TAGS = [
   'Reapertura_Caido',
   'Reapertura_Calificado',
   'Reapertura_esim',
+  // Solo canal: no existe en las casillas (variante del composer).
+  'reapertura_IA_VOZ',
   'Reapertura_Nip',
   'Reapertura_NoContesta',
   'Reapertura_Prospecto',
@@ -330,8 +361,80 @@ const FORM_TAGS = [
   'Volumen Pospago Integral',
 ];
 
-// Clave de cache de la etiqueta elegida en el dropdown.
-const EXTRA_TAG_CACHE_KEY = 'input_cache_etiqueta_extra';
+// Etiquetas que solo existen en el CANAL: no se pueden marcar en las casillas
+// porque el form no las ofrece ahí (ver TAG_CATALOG).
+const CANAL_ONLY_TAGS = [
+  'Abandono Google',
+  'Abandono Meta',
+  'Convertia Google eSIM',
+  'reapertura_IA_VOZ',
+];
+
+// Etiquetas que el form expone como CASILLAS ("Etiquetas del contacto").
+// Es el catálogo contra el que se validan las etiquetas detectadas en
+// respond.io: una etiqueta del chat que no esté acá no se manda al form.
+const CHECKBOX_TAGS = TAG_CATALOG.filter(
+  (tag) => !CANAL_ONLY_TAGS.includes(tag),
+);
+
+// Clave de cache del CANAL elegido en el dropdown.
+// Antes se llamaba `input_cache_etiqueta_extra`; readChannelCache() migra
+// el valor guardado con esa clave vieja, así el operador no pierde la
+// selección al actualizar la extensión.
+const CHANNEL_CACHE_KEY = 'input_cache_canal';
+const LEGACY_CHANNEL_CACHE_KEY = 'input_cache_etiqueta_extra';
+
+// Lee el canal cacheado, migrando la clave legacy si hace falta.
+function readChannelCache() {
+  const current = (localStorage.getItem(CHANNEL_CACHE_KEY) || '').trim();
+  if (current) return current;
+  const legacy = (localStorage.getItem(LEGACY_CHANNEL_CACHE_KEY) || '').trim();
+  if (!legacy) return '';
+  localStorage.setItem(CHANNEL_CACHE_KEY, legacy);
+  localStorage.removeItem(LEGACY_CHANNEL_CACHE_KEY);
+  return legacy;
+}
+
+// Cache de las etiquetas EXTRA detectadas en respond.io: las que son casillas
+// del form pero no tienen checkbox propio en el panel (CCN 3, Reaperturas
+// META, …). Se suman a parsed.etiquetas además de las dos fijas y del canal.
+const DETECTED_TAGS_CACHE_KEY = 'input_cache_detected_tags';
+
+let detectedTags = [];
+
+function saveDetectedTags() {
+  if (detectedTags.length > 0) {
+    localStorage.setItem(DETECTED_TAGS_CACHE_KEY, JSON.stringify(detectedTags));
+  } else {
+    localStorage.removeItem(DETECTED_TAGS_CACHE_KEY);
+  }
+}
+
+// Restaura las etiquetas detectadas. Se filtran contra el catálogo de
+// casillas: un valor viejo o manipulado no se manda al form.
+function loadDetectedTags() {
+  let saved = [];
+  try {
+    saved = JSON.parse(localStorage.getItem(DETECTED_TAGS_CACHE_KEY) || '[]');
+  } catch (e) {
+    saved = [];
+  }
+  detectedTags = Array.isArray(saved)
+    ? saved.filter(
+        (tag) => typeof tag === 'string' && CHECKBOX_TAGS.includes(tag),
+      )
+    : [];
+}
+
+// Muestra en el panel las etiquetas extra detectadas (las que no tienen
+// checkbox propio), para que el operador sepa qué se va a marcar en el form.
+function renderDetectedTags() {
+  const info = document.getElementById('detected-tags');
+  if (!info) return;
+  info.textContent =
+    detectedTags.length > 0 ? `Del chat: ${detectedTags.join(' · ')}` : '';
+  info.hidden = detectedTags.length === 0;
+}
 
 // Normaliza una etiqueta para comparar: sin acentos, minúsculas y sin
 // espacios extra. Mismo criterio que normalizeLabel en content/utils.js,
@@ -698,7 +801,7 @@ function setHelperMode(enabled) {
   if (enabled) updateHelperResults();
 }
 
-// Overrides de los campos dedicados (plan, chat, eid, etiquetas).
+// Overrides de los campos dedicados (plan, chat, eid, etiquetas, canal).
 // Fuente única para processData y getAccumulatedData: si se duplican,
 // pueden divergir y el form recibe datos distintos a los mostrados.
 function getFieldOverrides() {
@@ -713,30 +816,31 @@ function getFieldOverrides() {
     dnChat: valueOf('input-chat-dn'),
     eid: valueOf('input-eid'),
     etiquetas: getSelectedTags(),
-    // La etiqueta del dropdown viaja en DOS lugares a propósito:
+    // El canal viaja en DOS lugares a propósito:
     //   1. dentro de `etiquetas` (casillas "Etiquetas del contacto", vía
     //      getSelectedTags()), y
     //   2. acá, para el dropdown "¿Línea telefónica a la que se comunica?".
-    // El form las pide seleccionadas en los dos lados.
-    etiquetaDropdown: getDropdownTag(),
+    // El form lo pide seleccionado en los dos lados.
+    canal: getSelectedChannel(),
   };
 }
 
-// Etiquetas de contacto marcadas por el operador.
-// Son dos fuentes: los checkboxes frecuentes (Reapertura, Prospección IA)
-// y la etiqueta elegida en el dropdown (una sola). Se combinan sin duplicados.
+// Etiquetas de contacto que se mandan a las casillas del form. Son tres
+// fuentes: las casillas fijas del panel (Reapertura, Prospección IA), las
+// etiquetas EXTRA detectadas en respond.io (detectedTags) y el CANAL elegido
+// en el dropdown (uno solo). Se combinan sin duplicados.
 //
-// IMPORTANTE: la etiqueta del dropdown se manda DOS VECES al form, a propósito:
+// IMPORTANTE: el canal se manda DOS VECES al form, a propósito:
 //   1. en las casillas "Etiquetas del contacto" (este array), y
 //   2. en el dropdown "¿Línea telefónica a la que se comunica?"
-//      (etiquetaDropdown, ver getFieldOverrides).
-// El form las pide en los dos lados; no es un bug.
+//      (parsed.canal, ver getFieldOverrides).
+// El form lo pide en los dos lados; no es un bug.
 function getSelectedTags() {
-  const checked = CONTACT_TAGS.filter((tag) => {
+  const checked = QUICK_TAGS.filter((tag) => {
     const el = document.getElementById(tag.id);
     return !!(el && el.checked);
   }).map((tag) => tag.label);
-  return mergeTagLabels(checked, [getDropdownTag()]);
+  return mergeTagLabels(checked, detectedTags, [getSelectedChannel()]);
 }
 
 // ─── ZONA AUXILIAR (HELPER) ─────────────────────────────────────────────────
@@ -968,27 +1072,28 @@ function setupHelper() {
   }
 }
 
-// ─── ETIQUETAS: DROPDOWN ────────────────────────────────────────────────────
-// El dropdown elige UNA etiqueta (además de los checkboxes). El `<select>`
-// es el estado: su `value` es la etiqueta elegida.
+// ─── CANAL: DROPDOWN ────────────────────────────────────────────────────────
+// El dropdown "¿Línea telefónica a la que se comunica?" elige UN canal
+// (además de las etiquetas de las casillas). El `<select>` es el estado:
+// su `value` es el canal elegido.
 
-function getTagSelect() {
-  return document.getElementById('select-etiqueta');
+function getChannelSelect() {
+  return document.getElementById('select-canal');
 }
 
-// Etiqueta elegida en el dropdown ('' si no hay ninguna).
-function getDropdownTag() {
-  const select = getTagSelect();
+// Canal elegido en el dropdown ('' si no hay ninguno).
+function getSelectedChannel() {
+  const select = getChannelSelect();
   const value = select ? select.value : '';
   return typeof value === 'string' ? value.trim() : '';
 }
 
-// Llena el dropdown con las etiquetas disponibles en el form.
-function populateTagSelect() {
-  const select = getTagSelect();
+// Llena el dropdown con las opciones del canal.
+function populateChannelSelect() {
+  const select = getChannelSelect();
   if (!select) return;
   // El placeholder ("Sin etiqueta adicional") ya está en el HTML.
-  CONTACT_TAG_OPTIONS.forEach((label) => {
+  CHANNEL_OPTIONS.forEach((label) => {
     const option = document.createElement('option');
     option.value = label;
     option.textContent = label;
@@ -996,28 +1101,28 @@ function populateTagSelect() {
   });
 }
 
-// Guarda la etiqueta elegida en localStorage.
-function saveDropdownTag(label) {
+// Guarda el canal elegido en localStorage.
+function saveChannel(label) {
   const value = (label || '').trim();
   if (value) {
-    localStorage.setItem(EXTRA_TAG_CACHE_KEY, value);
+    localStorage.setItem(CHANNEL_CACHE_KEY, value);
   } else {
-    localStorage.removeItem(EXTRA_TAG_CACHE_KEY);
+    localStorage.removeItem(CHANNEL_CACHE_KEY);
   }
 }
 
-// Restaura la etiqueta elegida desde localStorage.
-function loadDropdownTag() {
-  const select = getTagSelect();
+// Restaura el canal elegido desde localStorage (migra la clave vieja).
+function loadChannel() {
+  const select = getChannelSelect();
   if (!select) return;
-  const saved = (localStorage.getItem(EXTRA_TAG_CACHE_KEY) || '').trim();
-  if (saved && CONTACT_TAG_OPTIONS.includes(saved)) {
+  const saved = readChannelCache();
+  if (saved && CHANNEL_OPTIONS.includes(saved)) {
     select.value = saved;
     return;
   }
-  // La etiqueta cacheada ya no existe en el catálogo (se cambió la lista):
+  // El canal cacheado ya no existe en el catálogo (se cambió la lista):
   // se descarta para no dejar un valor huérfano en el cache.
-  if (saved) localStorage.removeItem(EXTRA_TAG_CACHE_KEY);
+  if (saved) localStorage.removeItem(CHANNEL_CACHE_KEY);
   select.value = '';
 }
 
@@ -1091,7 +1196,14 @@ function isFieldEmpty(value) {
 function isPhoneFieldInvalid(field, value) {
   if (!PHONE_FIELDS.includes(field)) return false;
   if (isFieldEmpty(value)) return false;
+  if (isInternationalPhone(value)) return false;
   return String(value).replace(/\D/g, '').length !== 10;
+}
+
+// DN internacional: "+" y lada completa (11-15 dígitos). Viaja tal cual al
+// form: no se recorta a los últimos 10 dígitos ni se fuerza +52.
+function isInternationalPhone(value) {
+  return /^\+\d{11,15}$/.test(String(value || '').trim());
 }
 
 function validateRequiredData(d, productKey) {
@@ -1285,6 +1397,7 @@ function validatePhones(d) {
   if (
     templateStr.includes('dnPortar') &&
     d.dnPortar &&
+    !isInternationalPhone(d.dnPortar) &&
     d.dnPortar.length !== 10
   ) {
     alertPortar.style.display = 'block';
@@ -1292,6 +1405,7 @@ function validatePhones(d) {
   if (
     templateStr.includes('dnAdicional') &&
     d.dnAdicional &&
+    !isInternationalPhone(d.dnAdicional) &&
     d.dnAdicional.length !== 10
   ) {
     alertAdicional.style.display = 'block';
@@ -1299,6 +1413,7 @@ function validatePhones(d) {
   if (
     templateStr.includes('dnContacto') &&
     d.dnContacto &&
+    !isInternationalPhone(d.dnContacto) &&
     d.dnContacto.length !== 10
   ) {
     alertContacto.style.display = 'block';
@@ -1306,6 +1421,7 @@ function validatePhones(d) {
   if (
     templateStr.includes('dnMovistar') &&
     d.dnMovistar &&
+    !isInternationalPhone(d.dnMovistar) &&
     d.dnMovistar.length !== 10
   ) {
     alertMovistar.style.display = 'block';
@@ -1440,7 +1556,7 @@ if (typeof document !== 'undefined') {
       if (el) el.value = '';
       localStorage.removeItem(`input_cache_${field}`);
     });
-    CONTACT_TAGS.forEach((tag) => {
+    QUICK_TAGS.forEach((tag) => {
       const el = document.getElementById(tag.id);
       if (el) el.checked = false;
       localStorage.removeItem(`input_cache_${tag.id}`);
@@ -1451,9 +1567,13 @@ if (typeof document !== 'undefined') {
       localStorage.removeItem(`input_cache_${field}`);
     });
     updateHelperResults();
-    localStorage.removeItem(EXTRA_TAG_CACHE_KEY);
-    const tagSelect = getTagSelect();
-    if (tagSelect) tagSelect.value = '';
+    localStorage.removeItem(CHANNEL_CACHE_KEY);
+    localStorage.removeItem(LEGACY_CHANNEL_CACHE_KEY);
+    const channelSelect = getChannelSelect();
+    if (channelSelect) channelSelect.value = '';
+    detectedTags = [];
+    saveDetectedTags();
+    renderDetectedTags();
     lastResult = '';
     setDetectInfo('');
     document.getElementById('phone-alert-portar').style.display = 'none';
@@ -1495,7 +1615,7 @@ if (typeof document !== 'undefined') {
     });
 
     // Restaurar las etiquetas de contacto marcadas
-    CONTACT_TAGS.forEach((tag) => {
+    QUICK_TAGS.forEach((tag) => {
       const el = document.getElementById(tag.id);
       if (!el) return;
       el.checked = localStorage.getItem(`input_cache_${tag.id}`) === '1';
@@ -1505,14 +1625,18 @@ if (typeof document !== 'undefined') {
       });
     });
 
-    // Dropdown de etiquetas: populate + restaurar la elegida
-    populateTagSelect();
-    loadDropdownTag();
+    // Dropdown del canal: populate + restaurar el elegido
+    populateChannelSelect();
+    loadChannel();
 
-    const tagSelect = getTagSelect();
-    if (tagSelect) {
-      tagSelect.addEventListener('change', () => {
-        saveDropdownTag(tagSelect.value);
+    // Etiquetas extra detectadas en respond.io (persisten con el panel)
+    loadDetectedTags();
+    renderDetectedTags();
+
+    const channelSelect = getChannelSelect();
+    if (channelSelect) {
+      channelSelect.addEventListener('change', () => {
+        saveChannel(channelSelect.value);
         processData();
       });
     }
@@ -1692,48 +1816,63 @@ function applyRespondData(data) {
   setText('input-cac', data.cac);
   setText('input-eid', data.eid);
 
-  // Las dos etiquetas que viajan a las casillas del form.
+  // Etiquetas del contacto que vinieron en el chat. Se comparan contra el
+  // catálogo de casillas con coincidencia EXACTA (mayúsculas y minúsculas
+  // incluidas): un tag inventado o con otra capitalización no se marca.
+  const matchedTags =
+    data.tagsFound && Array.isArray(data.tags)
+      ? CHECKBOX_TAGS.filter((label) => data.tags.includes(label))
+      : [];
+
+  // Las dos casillas fijas del panel.
   if (data.tagsFound && Array.isArray(data.tags)) {
-    const detected = data.tags.map(normalizeTagLabel);
-    CONTACT_TAGS.forEach((tag) => {
+    QUICK_TAGS.forEach((tag) => {
       const el = document.getElementById(tag.id);
       if (!el) return;
-      const present = detected.includes(normalizeTagLabel(tag.label));
+      const present = matchedTags.includes(tag.label);
       el.checked = present;
       localStorage.setItem(`input_cache_${tag.id}`, present ? '1' : '0');
       el.dispatchEvent(new Event('change', { bubbles: true }));
     });
+
+    // Las etiquetas que no tienen checkbox propio se guardan aparte para
+    // mandarlas a las casillas del form (se muestran bajo el dropdown).
+    detectedTags = matchedTags.filter(
+      (label) => !QUICK_TAGS.some((tag) => tag.label === label),
+    );
+    saveDetectedTags();
+    renderDetectedTags();
   }
 
-  // La etiqueta del composer va al dropdown del panel (otro campo del form).
-  let unknownDropdown = '';
-  if (data.dropdownTag) {
-    const match = CONTACT_TAG_OPTIONS.find(
+  // El canal del composer va al dropdown del panel (otro campo del form).
+  let unknownChannel = '';
+  if (data.channelTag) {
+    const match = CHANNEL_OPTIONS.find(
       (option) =>
-        normalizeTagLabel(option) === normalizeTagLabel(data.dropdownTag),
+        normalizeTagLabel(option) === normalizeTagLabel(data.channelTag),
     );
     if (match) {
-      const select = getTagSelect();
+      const select = getChannelSelect();
       if (select) {
         select.value = match;
-        saveDropdownTag(match);
+        saveChannel(match);
         select.dispatchEvent(new Event('change', { bubbles: true }));
       }
     } else {
       // El canal existe en respond pero no en el catálogo del panel. Se
-      // limpia el dropdown para no dejar una etiqueta de otro chat.
-      unknownDropdown = data.dropdownTag;
-      const select = getTagSelect();
+      // limpia el dropdown para no dejar un canal de otro chat.
+      unknownChannel = data.channelTag;
+      const select = getChannelSelect();
       if (select) {
         select.value = '';
-        saveDropdownTag('');
+        saveChannel('');
         select.dispatchEvent(new Event('change', { bubbles: true }));
       }
     }
   }
 
   processData();
-  return { unknownDropdown };
+  return { unknownChannel, matchedTags };
 }
 
 async function detectFromRespond() {
@@ -1808,16 +1947,23 @@ async function detectFromRespond() {
     if (detected.data.cac) foundParts.push('CAC');
     if (detected.data.eid) foundParts.push('EID');
     if (detected.data.tags?.length) {
-      foundParts.push(`${detected.data.tags.length} etiqueta(s)`);
+      const names = applied.matchedTags;
+      foundParts.push(
+        names.length === 0
+          ? `${detected.data.tags.length} tag(s) del chat, ninguno del catálogo`
+          : names.length <= 3
+            ? `etiquetas: ${names.join(', ')}`
+            : `${names.length} etiquetas del catálogo`,
+      );
     }
-    if (detected.data.dropdownTag) {
-      foundParts.push(detected.data.dropdownTag);
+    if (detected.data.channelTag) {
+      foundParts.push(detected.data.channelTag);
     }
 
     const notes = [];
-    if (applied.unknownDropdown) {
+    if (applied.unknownChannel) {
       notes.push(
-        `"${applied.unknownDropdown}" no está en el dropdown del panel`,
+        `"${applied.unknownChannel}" no está en el dropdown del panel`,
       );
     }
     if (
@@ -1984,10 +2130,13 @@ if (typeof module !== 'undefined' && module.exports) {
     PRODUCT_FIELDS,
     PRODUCT_REQUIRED_FIELDS,
     ALL_INPUT_FIELDS,
-    CONTACT_TAGS,
-    CONTACT_TAG_OPTIONS,
-    FORM_TAGS,
+    QUICK_TAGS,
+    CHANNEL_OPTIONS,
+    TAG_CATALOG,
+    CANAL_ONLY_TAGS,
+    CHECKBOX_TAGS,
     mergeTagLabels,
     normalizeTagLabel,
+    readChannelCache,
   };
 }

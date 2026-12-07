@@ -58,6 +58,13 @@
   var RESPOND_CP_LABELED_RE = /^(?:cp|c\.p\.)\s*[:\-]?\s*(\d{4,5})[.,]?$/i;
   var RESPOND_EID_RE = /^(?:EID\s*[:\-]?\s*)?(\d{5})$/i;
   var RESPOND_NAME_CHARS_RE = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/;
+  // Vigencia del NIP ("09-12-26", "09/12/26", "09-12-2026"). Se ignora: no
+  // viaja al panel, pero no puede hacer que el comentario deje de ser de línea.
+  var RESPOND_VALIDITY_RE = /^\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?$/;
+  // Palabras que acompañan al NIP en el comentario ("NIP: 5821 al 09-12-26").
+  // Se comparan ya normalizadas (sin acentos ni mayúsculas).
+  var RESPOND_NIP_WORD_RE =
+    /^(?:nip|npi|al|es|vigencia|vence|vencimiento|valido|hasta|el|del|de|fecha)$/;
 
   // ─── Utilidades ──────────────────────────────────────────────────────────
 
@@ -72,27 +79,30 @@
       .trim();
   }
 
-  // Deja un teléfono de chat en formato +52 + 10 dígitos. WhatsApp a veces
-  // agrega un "1" después del 52 (52155…); se descarta.
+  // Normaliza el teléfono del chat. El DN siempre trae lada (+xx): si viene
+  // con "+", esa lada es la que manda y NO se pasa a +52 (+19052439316 se
+  // queda completo). La excepción es +521, el "1" legado de WhatsApp en
+  // México. Sin "+", 10 dígitos se completan con +52. Misma regla que
+  // formatDnChat() de parser.js.
   function normalizeChatDn(raw) {
     var trimmed = String(raw || '').trim();
     var digits = trimmed.replace(/\D/g, '');
     if (!digits) return '';
 
+    var hasPlus = trimmed.charAt(0) === '+';
+    var mexicanLada = digits.indexOf('52') === 0;
+    // Lada extranjera explícita (o un número largo sin "+"): se respeta entera.
+    if (!mexicanLada && (hasPlus || digits.length > 10)) return '+' + digits;
+
+    // WhatsApp mexicano legado: 521 + 10 dígitos → 52 + 10 dígitos.
     if (digits.indexOf('521') === 0 && digits.length > 12) {
       digits = '52' + digits.slice(3);
-    }
-    if (digits.indexOf('52') === 0 && digits.length > 12) {
+    } else if (digits.indexOf('52') === 0 && digits.length > 12) {
       digits = digits.slice(0, 2) + digits.slice(3);
     }
-    if (digits.length === 12 && digits.indexOf('52') === 0) {
-      return '+' + digits;
-    }
-    if (digits.length === 10) return '+52' + digits;
-    if (digits.length === 11 && digits.charAt(0) === '1') {
-      return '+52' + digits.slice(1);
-    }
-    return trimmed.charAt(0) === '+' ? trimmed : '+' + digits;
+    // La lada 52 ya viene en el número: no se vuelve a anteponer.
+    if (mexicanLada) return '+' + digits;
+    return '+52' + digits;
   }
 
   // Dígitos de una línea, sin prefijo de país. Es la misma idea que
@@ -119,6 +129,115 @@
     var day = Number(match[1]);
     var month = Number(match[2]);
     return day >= 1 && day <= 31 && month >= 1 && month <= 12;
+  }
+
+  // Vigencia del NIP con guion o barra ("09-12-26"). Es un dato del
+  // comentario, no de la línea: se descarta al armar el textarea.
+  function looksLikeValidityDate(token) {
+    return RESPOND_VALIDITY_RE.test(String(token || '').trim());
+  }
+
+  // Un token con la puntuación del borde ("NIP:", "5821,") → sin puntuación.
+  function stripLineToken(token) {
+    return String(token || '')
+      .replace(/^[\s.,;:()\-]+/, '')
+      .replace(/[\s.,;:()\-]+$/, '');
+  }
+
+  // Comentario que es SÓLO datos de línea (sin correo): el cliente contesta
+  // el NIP con su vigencia ("5821 AL 09-12-26") o pasa DNs sueltos. Antes
+  // sólo se detectaba la línea si traía correo, así que el NIP se perdía.
+  //
+  // Se aceptan únicamente 4 dígitos (NIP), 8-15 dígitos (DN), la vigencia y
+  // las palabras que acompañan al NIP. Cualquier otro token (texto, etiquetas
+  // de dirección, CURP) descarta el comentario completo: así "Si pero aqui
+  // dimos mucha vuelta" o "La nip esta vencida" siguen sin matchear.
+  function detectLineaOnly(text) {
+    var tokens = String(text || '')
+      .split(/[\s,;()]+/)
+      .map(stripLineToken)
+      .filter(Boolean);
+    if (!tokens.length) return '';
+
+    var values = [];
+    for (var i = 0; i < tokens.length; i += 1) {
+      var token = tokens[i];
+
+      if (/^\d{4}$/.test(token)) {
+        values.push(token);
+        continue;
+      }
+      if (/^\d{8,15}$/.test(token)) {
+        values.push(token);
+        continue;
+      }
+      if (looksLikeValidityDate(token)) continue;
+
+      var word = normalizeLabel(token.replace(/\./g, ''));
+      if (RESPOND_NIP_WORD_RE.test(word)) continue;
+      return '';
+    }
+
+    return values.join('\n');
+  }
+
+  // Partes de un bloque de línea, para poder combinar comentarios distintos:
+  // el cliente suele mandar el NIP en un mensaje y el correo/DN en otro.
+  function lineaParts(text) {
+    var parts = { emails: [], nips: [], phones: [] };
+
+    String(text || '')
+      .split('\n')
+      .map(function (line) { return line.trim(); })
+      .filter(Boolean)
+      .forEach(function (line) {
+        if (line.indexOf('@') !== -1) {
+          var email = line.match(RESPOND_EMAIL_RE);
+          if (email) parts.emails.push(email[0].toLowerCase());
+          return;
+        }
+
+        // Línea sin letras ("5512345678", "55 1234 5678"): se limpia entera,
+        // así un DN con espacios no se parte en pedazos.
+        if (!/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(line)) {
+          var digits = digitsFromLine(line);
+          if (/^\d{4}$/.test(digits)) parts.nips.push(digits);
+          else if (/^\d{8,15}$/.test(digits)) parts.phones.push(digits);
+          return;
+        }
+
+        // Con etiquetas ("NIP: 5821 al 09-12-26") se toman los tokens
+        // numéricos; la vigencia y las palabras se descartan.
+        line
+          .split(/\s+/)
+          .map(stripLineToken)
+          .filter(Boolean)
+          .forEach(function (token) {
+            if (/^\d{4}$/.test(token)) parts.nips.push(token);
+            else if (/^\d{8,15}$/.test(token)) parts.phones.push(token);
+          });
+      });
+
+    return parts;
+  }
+
+  // Combina dos bloques de línea de comentarios distintos. `current` viene
+  // del comentario más reciente y manda: del más viejo (`incoming`) sólo se
+  // completan los datos que al nuevo le faltan (por ejemplo el correo si el
+  // comentario nuevo sólo traía el NIP). Así se suma sin pisar.
+  function mergeLineaData(current, incoming) {
+    var cur = lineaParts(current);
+    var inc = lineaParts(incoming);
+
+    var phones = cur.phones.length ? cur.phones : inc.phones;
+    var nips = cur.nips.length ? cur.nips : inc.nips;
+    var emails = cur.emails.length ? cur.emails : inc.emails;
+
+    // Se rearma en el orden que espera el parser: DNs, NIP y correo.
+    return phones
+      .concat(nips.slice(0, 1))
+      .concat(emails.slice(0, 1))
+      .join('\n');
   }
 
   // Plan a partir del texto del campo Producto de respond.
@@ -342,6 +461,12 @@
       });
 
       if (email) found.linea = values.join('\n');
+    } else {
+      // Sin correo: puede ser un comentario de NIP + vigencia
+      // ("5821 AL 09-12-26") o DNs sueltos. Se suma como datos de línea; el
+      // correo se completa desde otro comentario (mergeLineaData).
+      var lineaOnly = detectLineaOnly(raw);
+      if (lineaOnly) found.linea = lineaOnly;
     }
 
     // CAC: nombre + CP + fecha.
@@ -371,9 +496,14 @@
       var types = Object.keys(classified);
       matches.push({ index: i, types: types });
       types.forEach(function (type) {
-        if (!found[type] && classified[type]) {
-          found[type] = classified[type];
+        if (!classified[type]) return;
+        // Los datos de línea se reparten en varios comentarios (NIP en uno,
+        // correo/DN en otro): se combinan en vez de pisarse.
+        if (type === 'linea' && found.linea) {
+          found.linea = mergeLineaData(found.linea, classified[type]);
+          return;
         }
+        if (!found[type]) found[type] = classified[type];
       });
     }
 
@@ -392,16 +522,28 @@
 
   // ¿Ya tenemos lo que el producto necesita? Si no se conoce el producto,
   // se exige CURP + línea + dirección + (CAC o EID).
+  //
+  // La línea cuenta como completa recién cuando hay correo: un comentario con
+  // sólo el NIP también se detecta como línea, pero el correo puede estar en
+  // otro comentario más viejo y hay que seguir subiendo por el hilo.
+  function isLineaComplete(value) {
+    return !!value && String(value).indexOf('@') !== -1;
+  }
+
   function isTargetMet(found, productKey) {
     var needs = PRODUCT_COMMENT_NEEDS[productKey];
+    var lineaOk = isLineaComplete(found.linea);
+
     if (!needs) {
       return !!(
+        lineaOk &&
         found.curp &&
-        found.linea &&
         found.direccion &&
         (found.eid || found.cac)
       );
     }
+    if (needs.indexOf('linea') !== -1 && !lineaOk) return false;
+
     return needs.every(function (key) { return !!found[key]; });
   }
 
@@ -439,6 +581,11 @@
   //   - etiqueta: [class*="txt-caption"]
   //   - valor:    [class*="txt-body"] que NO esté dentro de la etiqueta
   // Los campos vacíos muestran "Add <etiqueta>".
+  //
+  // OJO: cuando respond muestra el campo en modo edición (Vuetify), el valor
+  // NO está en ningún `txt-body`: vive en el `<input>` (o `<textarea>`) del
+  // bloque, con `value="nueva 11 eSIM"`. Para esos casos está
+  // fieldInputValue().
   function fieldLines(block) {
     if (!block) return { caption: '', value: '', lines: [] };
 
@@ -476,6 +623,23 @@
 
     if (!value || /^add\s/i.test(value)) value = '';
     return { caption: caption, value: value, lines: lines };
+  }
+
+  // Valor actual de un bloque cuando respond lo renderiza como input
+  // (Vuetify, "modo edición"): el dato NO está en el texto, vive en
+  // `input.value`. Fue el caso de Producto con "nueva 11 eSIM": el bloque
+  // tenía el caption y el `<input>` con el valor, y ningún `txt-body`.
+  function fieldInputValue(block) {
+    if (!block || !block.querySelector) return '';
+
+    var field = block.querySelector('input, textarea');
+    if (!field) return '';
+
+    var value = field.value;
+    if (value === undefined || value === null) {
+      value = field.getAttribute ? field.getAttribute('value') : '';
+    }
+    return String(value || '').replace(/\s+/g, ' ').trim();
   }
 
   function readChatIdFromUrl(href) {
@@ -531,7 +695,8 @@
       if (!/producto/i.test(info.caption)) return;
       // El bloque puede estar montado pero vacío ("Add Producto").
       productFound = true;
-      if (info.value) productText = info.value;
+      var value = info.value || fieldInputValue(block);
+      if (value) productText = value;
     });
 
     return {
@@ -587,7 +752,9 @@
     return { found: true, tags: tags };
   }
 
-  function readDropdownTag(doc) {
+  function readChannelTag(doc) {
+    // CANAL del composer ("Reaperturas GOOGLE - to: …"). Va al dropdown
+    // "¿Línea telefónica a la que se comunica?" del form, no a las casillas.
     var composer = doc.querySelector(RESPOND_SELECTORS.composer);
     if (!composer) return '';
 
@@ -877,7 +1044,7 @@
     if (!contact.ok) return { ok: false, error: contact.error };
 
     var tags = readTags(doc);
-    var dropdownTag = readDropdownTag(doc);
+    var channelTag = readChannelTag(doc);
     var productKey =
       (globalThis && globalThis.__ffRespondProduct) || '';
 
@@ -903,7 +1070,7 @@
       productText: contact.productText,
       tags: tags.tags,
       tagsFound: tags.found,
-      dropdownTag: dropdownTag,
+      channelTag: channelTag,
       curp: commentResult.found.curp,
       linea: commentResult.found.linea,
       direccion: commentResult.found.direccion,
@@ -924,8 +1091,8 @@
     if (!tags.found) {
       warnings.push('No encontré la sección de tags del contacto.');
     }
-    if (!dropdownTag) {
-      warnings.push('No encontré el canal del compositor (etiqueta del dropdown).');
+    if (!channelTag) {
+      warnings.push('No encontré el canal del compositor (dropdown de canal).');
     }
 
     try {
@@ -959,6 +1126,10 @@
     normalizeChatDn,
     digitsFromLine,
     looksLikeDate,
+    looksLikeValidityDate,
+    detectLineaOnly,
+    lineaParts,
+    mergeLineaData,
     extractPlanFromProduct,
     detectCacBlock,
     detectDireccionBlock,
@@ -973,6 +1144,7 @@
     emptyFound,
     readChatIdFromUrl,
     fieldLines,
+    fieldInputValue,
     readContactDetails,
     readContactDetailsSettled,
     detectRespondData,

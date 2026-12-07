@@ -88,19 +88,19 @@
         result.failed.forEach((tag) => failed.push(`Etiqueta ${tag}`));
       }
 
-      // ── Dropdown "¿Línea telefónica a la que se comunica?" ──
-      // Es un dropdown aparte (NO son las casillas de arriba): lleva el
-      // catálogo de etiquetas del form como opciones de un <select>.
+      // ── CANAL: dropdown "¿Línea telefónica a la que se comunica?" ──
+      // Es un campo aparte (NO son las casillas de arriba): lleva su propio
+      // catálogo (65 opciones) como opciones de un <select>.
       // El heading termina en "&nbsp;" y el normalizeLabel lo colapsa.
       //
       // minScore 95 = exige coincidencia EXACTA (data-value o texto).
       // Sin eso, "Reapertura" haría match con "Reaperturas META" (que es
-      // un prefijo, score 70) y se marcaría la etiqueta equivocada.
-      const etiquetaDropdown = (data.etiquetaDropdown || '').trim();
-      if (etiquetaDropdown) {
+      // un prefijo, score 70) y se marcaría la opción equivocada.
+      const canal = (data.canal || '').trim();
+      if (canal) {
         const result = await selectDropdownByHeading(
           '¿Línea telefónica a la que se comunica?',
-          etiquetaDropdown,
+          canal,
           95,
         );
         filled += result.filled;

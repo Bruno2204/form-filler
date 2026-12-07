@@ -15,11 +15,14 @@ import {
   ALL_INPUT_FIELDS,
   PRODUCT_FIELDS,
   PRODUCT_REQUIRED_FIELDS,
-  CONTACT_TAGS,
-  CONTACT_TAG_OPTIONS,
-  FORM_TAGS,
+  QUICK_TAGS,
+  CHANNEL_OPTIONS,
+  TAG_CATALOG,
+  CANAL_ONLY_TAGS,
+  CHECKBOX_TAGS,
   mergeTagLabels,
   normalizeTagLabel,
+  readChannelCache,
 } from '../popup.js';
 
 // ESIM product set is the source of truth for esEsim gating in validateRequiredData.
@@ -152,6 +155,15 @@ describe('isPhoneFieldInvalid', () => {
     expect(isPhoneFieldInvalid('dnPortar', '(55) 1234 5678')).toBe(false);
   });
 
+  it('acepta un DN internacional completo (con "+" y lada)', () => {
+    expect(isPhoneFieldInvalid('dnContacto', '+19052439316')).toBe(false);
+    expect(isPhoneFieldInvalid('dnContacto', '+34612345678')).toBe(false);
+  });
+
+  it('sigue rechazando un internacional incompleto', () => {
+    expect(isPhoneFieldInvalid('dnContacto', '+1905243')).toBe(true);
+  });
+
   it('covers every entry in PHONE_FIELDS', () => {
     for (const field of PHONE_FIELDS) {
       expect(isPhoneFieldInvalid(field, '5512345678')).toBe(false);
@@ -193,16 +205,16 @@ describe('getCleanProductName', () => {
 
 // ─── Phase 2: Constants Structure ────────────────────────────────────────────
 
-describe('CONTACT_TAGS', () => {
-  it('expone las etiquetas frecuentes de la sección "Etiquetas del contacto"', () => {
-    expect(CONTACT_TAGS.map((tag) => tag.label)).toEqual([
+describe('QUICK_TAGS', () => {
+  it('expone las dos casillas fijas de la sección "Etiquetas del contacto"', () => {
+    expect(QUICK_TAGS.map((tag) => tag.label)).toEqual([
       'Reapertura',
       'Prospección IA',
     ]);
   });
 
   it('guarda la tilde en la etiqueta (texto canónico del form)', () => {
-    const prospection = CONTACT_TAGS.find(
+    const prospection = QUICK_TAGS.find(
       (tag) => tag.label === 'Prospección IA',
     );
     expect(prospection).toBeDefined();
@@ -212,7 +224,7 @@ describe('CONTACT_TAGS', () => {
   it('no forma parte de ALL_INPUT_FIELDS (son checkboxes, no campos de texto)', () => {
     // Si entraran, el panel intentaría leer .value de un checkbox.
     expect(ALL_INPUT_FIELDS).not.toContain('etiquetas');
-    for (const tag of CONTACT_TAGS) {
+    for (const tag of QUICK_TAGS) {
       expect(ALL_INPUT_FIELDS).not.toContain(tag.id);
     }
   });
@@ -224,85 +236,155 @@ describe('CONTACT_TAGS', () => {
   });
 });
 
-describe('CONTACT_TAG_OPTIONS', () => {
-  it('expone las etiquetas que se eligen desde el dropdown', () => {
-    expect(CONTACT_TAG_OPTIONS).toContain('Adición Pospago');
-    expect(CONTACT_TAG_OPTIONS).toContain('GOOGLE PMAX');
-    expect(CONTACT_TAG_OPTIONS).toContain('Volumen Pospago Integral');
-    expect(CONTACT_TAG_OPTIONS).toContain('Plan Pro 13 RMK');
+describe('CHANNEL_OPTIONS', () => {
+  it('expone los canales que se eligen desde el dropdown', () => {
+    expect(CHANNEL_OPTIONS).toContain('Adición Pospago');
+    expect(CHANNEL_OPTIONS).toContain('GOOGLE PMAX');
+    expect(CHANNEL_OPTIONS).toContain('Volumen Pospago Integral');
+    expect(CHANNEL_OPTIONS).toContain('Plan Pro 13 RMK');
   });
 
   it('incluye Abandono, Reaperturas (plural), Telefónica y TREBBEL', () => {
-    expect(CONTACT_TAG_OPTIONS).toContain('Abandono Google');
-    expect(CONTACT_TAG_OPTIONS).toContain('Abandono Meta');
-    expect(CONTACT_TAG_OPTIONS).toContain('Reaperturas META');
-    expect(CONTACT_TAG_OPTIONS).toContain('Reaperturas GOOGLE');
-    expect(CONTACT_TAG_OPTIONS).toContain('Telefónica');
-    expect(CONTACT_TAG_OPTIONS).toContain('TREBBEL');
+    expect(CHANNEL_OPTIONS).toContain('Abandono Google');
+    expect(CHANNEL_OPTIONS).toContain('Abandono Meta');
+    expect(CHANNEL_OPTIONS).toContain('Reaperturas META');
+    expect(CHANNEL_OPTIONS).toContain('Reaperturas GOOGLE');
+    expect(CHANNEL_OPTIONS).toContain('Telefónica');
+    expect(CHANNEL_OPTIONS).toContain('TREBBEL');
   });
 
-  it('no incluye las etiquetas que ya son checkboxes (Reapertura / Prospección IA)', () => {
-    // Duplicarlas sería ruido: el checkbox ya las cubre.
-    expect(CONTACT_TAG_OPTIONS).not.toContain('Reapertura');
-    expect(CONTACT_TAG_OPTIONS).not.toContain('Prospección IA');
+  it('no incluye las etiquetas que ya son casillas (Reapertura / Prospección IA)', () => {
+    // Duplicarlas sería ruido: la casilla ya las cubre.
+    expect(CHANNEL_OPTIONS).not.toContain('Reapertura');
+    expect(CHANNEL_OPTIONS).not.toContain('Prospección IA');
   });
 
-  it('no incluye las variantes con guion bajo de Reapertura', () => {
-    // "Reaperturas META" y "Reaperturas GOOGLE" sí van en el dropdown;
-    // las variantes Reapertura_* no se ofrecen.
+  it('no incluye las variantes de casilla con guion bajo de Reapertura', () => {
+    // "Reaperturas META" y "Reaperturas GOOGLE" sí van en el dropdown; las
+    // variantes Reapertura_* de las casillas no. La única con guion bajo es
+    // `reapertura_IA_VOZ`, que es un canal real del composer.
     expect(
-      CONTACT_TAG_OPTIONS.filter((tag) => tag.startsWith('Reapertura_')),
+      CHANNEL_OPTIONS.filter((tag) => tag.startsWith('Reapertura_')),
     ).toEqual([]);
   });
 
   it('está ordenado alfabéticamente (sin distinguir mayúsculas ni tildes)', () => {
-    const sorted = [...CONTACT_TAG_OPTIONS].sort((a, b) => {
+    const sorted = [...CHANNEL_OPTIONS].sort((a, b) => {
       const na = normalizeTagLabel(a);
       const nb = normalizeTagLabel(b);
       if (na === nb) return 0;
       return na < nb ? -1 : 1;
     });
-    expect(CONTACT_TAG_OPTIONS).toEqual(sorted);
+    expect(CHANNEL_OPTIONS).toEqual(sorted);
   });
 
   it('todas las opciones existen en el catálogo completo del form', () => {
-    for (const option of CONTACT_TAG_OPTIONS) {
-      expect(FORM_TAGS, `"${option}" no está en FORM_TAGS`).toContain(option);
+    for (const option of CHANNEL_OPTIONS) {
+      expect(TAG_CATALOG, `"${option}" no está en TAG_CATALOG`).toContain(option);
     }
   });
 
   it('no tiene opciones duplicadas', () => {
-    const normalized = CONTACT_TAG_OPTIONS.map((tag) => normalizeTagLabel(tag));
+    const normalized = CHANNEL_OPTIONS.map((tag) => normalizeTagLabel(tag));
     expect(new Set(normalized).size).toBe(normalized.length);
   });
 });
 
-describe('FORM_TAGS', () => {
-  it('guarda el catálogo completo de etiquetas del form', () => {
-    expect(FORM_TAGS).toContain('Reapertura');
-    expect(FORM_TAGS).toContain('Prospección IA');
-    expect(FORM_TAGS).toContain('ADQUISITION');
-    expect(FORM_TAGS).toContain('Telefónica');
-    expect(FORM_TAGS).toContain('Volumen Pospago Integral');
+describe('TAG_CATALOG', () => {
+  it('guarda las etiquetas de las casillas "Etiquetas del contacto"', () => {
+    expect(TAG_CATALOG).toContain('Reapertura');
+    expect(TAG_CATALOG).toContain('Prospección IA');
+    expect(TAG_CATALOG).toContain('ADQUISITION');
+    expect(TAG_CATALOG).toContain('Telefónica');
+    expect(TAG_CATALOG).toContain('Volumen Pospago Integral');
   });
 
   it('incluye las variantes de Reapertura (son etiquetas distintas)', () => {
-    expect(FORM_TAGS).toContain('Reapertura_Caido');
-    expect(FORM_TAGS).toContain('Reapertura_Nip');
+    expect(TAG_CATALOG).toContain('Reapertura_Caido');
+    expect(TAG_CATALOG).toContain('Reapertura_Nip');
+  });
+
+  it('incluye las 4 etiquetas que solo existen en el canal', () => {
+    // No son casillas del form (o dejaron de serlo), pero están en el
+    // dropdown del canal: se agregan a la referencia para que
+    // CHANNEL_OPTIONS quede contenido.
+    expect(TAG_CATALOG).toContain('Abandono Google');
+    expect(TAG_CATALOG).toContain('Abandono Meta');
+    expect(TAG_CATALOG).toContain('Convertia Google eSIM');
+    expect(TAG_CATALOG).toContain('reapertura_IA_VOZ');
   });
 
   it('no tiene etiquetas duplicadas', () => {
-    expect(new Set(FORM_TAGS).size).toBe(FORM_TAGS.length);
+    expect(new Set(TAG_CATALOG).size).toBe(TAG_CATALOG.length);
   });
 
   it('está ordenado alfabéticamente (sin distinguir mayúsculas ni tildes)', () => {
-    const sorted = [...FORM_TAGS].sort((a, b) => {
+    const sorted = [...TAG_CATALOG].sort((a, b) => {
       const na = normalizeTagLabel(a);
       const nb = normalizeTagLabel(b);
       if (na === nb) return 0;
       return na < nb ? -1 : 1;
     });
-    expect(FORM_TAGS).toEqual(sorted);
+    expect(TAG_CATALOG).toEqual(sorted);
+  });
+});
+
+describe('readChannelCache', () => {
+  beforeEach(() => {
+    const map = new Map();
+    globalThis.localStorage = {
+      getItem: (key) => (map.has(key) ? map.get(key) : null),
+      setItem: (key, value) => map.set(key, String(value)),
+      removeItem: (key) => map.delete(key),
+    };
+  });
+
+  it('migra el canal guardado con la clave vieja a `input_cache_canal`', () => {
+    localStorage.setItem('input_cache_etiqueta_extra', 'GOOGLE PMAX');
+
+    expect(readChannelCache()).toBe('GOOGLE PMAX');
+    expect(localStorage.getItem('input_cache_canal')).toBe('GOOGLE PMAX');
+    expect(localStorage.getItem('input_cache_etiqueta_extra')).toBeNull();
+  });
+
+  it('prefiere la clave nueva y deja la vieja como esté', () => {
+    localStorage.setItem('input_cache_canal', 'TREBBEL');
+    localStorage.setItem('input_cache_etiqueta_extra', 'HAVAS');
+
+    expect(readChannelCache()).toBe('TREBBEL');
+    expect(localStorage.getItem('input_cache_etiqueta_extra')).toBe('HAVAS');
+  });
+
+  it('devuelve cadena vacía si no hay nada cacheado', () => {
+    expect(readChannelCache()).toBe('');
+  });
+});
+
+describe('CHECKBOX_TAGS', () => {
+  it('son las casillas del form: el catálogo menos las que solo existen en el canal', () => {
+    expect(CHECKBOX_TAGS).toHaveLength(88);
+    expect(CANAL_ONLY_TAGS).toHaveLength(4);
+    for (const tag of CANAL_ONLY_TAGS) {
+      expect(CHECKBOX_TAGS).not.toContain(tag);
+    }
+  });
+
+  it('incluye las casillas fijas y las etiquetas de casilla conocidas', () => {
+    expect(CHECKBOX_TAGS).toContain('Reapertura');
+    expect(CHECKBOX_TAGS).toContain('Prospección IA');
+    expect(CHECKBOX_TAGS).toContain('CCN 3');
+    expect(CHECKBOX_TAGS).toContain('Reaperturas META');
+  });
+
+  it('está ordenado alfabéticamente y sin duplicados', () => {
+    const sorted = [...CHECKBOX_TAGS].sort((a, b) => {
+      const na = normalizeTagLabel(a);
+      const nb = normalizeTagLabel(b);
+      if (na === nb) return 0;
+      return na < nb ? -1 : 1;
+    });
+    expect(CHECKBOX_TAGS).toEqual(sorted);
+    expect(new Set(CHECKBOX_TAGS).size).toBe(CHECKBOX_TAGS.length);
   });
 });
 
@@ -554,6 +636,16 @@ describe('validateRequiredData', () => {
       expect(result.valid).toBe(false);
       expect(result.missing).toContain('dnContacto');
     });
+
+    it.each(['LN_ESIM', 'LN_CAC', 'PRE_ESIM'])(
+      '%s acepta un DN de contacto internacional completo',
+      (productKey) => {
+        const data = validData(productKey, { dnContacto: '+19052439316' });
+        const result = validateRequiredData(data, productKey);
+        expect(result.valid).toBe(true);
+        expect(result.missing).not.toContain('dnContacto');
+      },
+    );
   });
 
   describe('dnSame rule (3.2)', () => {

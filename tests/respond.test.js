@@ -11,6 +11,8 @@ const {
   normalizeLabel,
   extractPlanFromProduct,
   classifyComment,
+  detectLineaOnly,
+  mergeLineaData,
   commentText,
   collectEmailFixes,
   emailFromAnchor,
@@ -51,6 +53,16 @@ describe('normalizeChatDn', () => {
 
   it('devuelve vacío si no hay dígitos', () => {
     expect(normalizeChatDn('')).toBe('');
+  });
+
+  it('NO pasa a +52 un DN que no es mexicano', () => {
+    expect(normalizeChatDn('+1 905-243-9316')).toBe('+19052439316');
+    expect(normalizeChatDn('19052439316')).toBe('+19052439316');
+    expect(normalizeChatDn('+57 300 123 4567')).toBe('+573001234567');
+  });
+
+  it('respeta el "+52" que ya viene (no lo duplica)', () => {
+    expect(normalizeChatDn('+5212345678')).toBe('+5212345678');
   });
 });
 
@@ -154,7 +166,8 @@ describe('classifyComment — EID', () => {
   });
 
   it('no toma un NIP de 4 dígitos como EID', () => {
-    expect(classifyComment('8097')).toBe(null);
+    const result = classifyComment('8097');
+    expect(result && result.eid).toBeUndefined();
   });
 
   it('no toma una CURP como EID', () => {
@@ -198,6 +211,59 @@ describe('classifyComment — datos de línea', () => {
     expect(
       classifyComment('avanzaremos con el cambio de la línea 222222'),
     ).toBe(null);
+  });
+});
+
+describe('classifyComment — NIP suelto (sin correo)', () => {
+  it('detecta el NIP con su vigencia: "5821 AL 09-12-26"', () => {
+    expect(classifyComment('5821 AL 09-12-26')).toEqual({ linea: '5821' });
+  });
+
+  it('acepta el NIP con etiqueta y el NIP solo', () => {
+    expect(classifyComment('NIP: 5821')).toEqual({ linea: '5821' });
+    expect(classifyComment('8097')).toEqual({ linea: '8097' });
+  });
+
+  it('acepta la vigencia con barra y el año largo', () => {
+    expect(classifyComment('5821 al 09/12/2026')).toEqual({ linea: '5821' });
+  });
+
+  it('detecta DNs sueltos sin correo', () => {
+    expect(classifyComment('5512345678\n5821')).toEqual({
+      linea: '5512345678\n5821',
+    });
+  });
+
+  it('no confunde texto suelto con el NIP', () => {
+    expect(classifyComment('La nip esta vencida')).toBe(null);
+    expect(classifyComment('son 5821 pesos')).toBe(null);
+    expect(classifyComment('al 09-12-26')).toBe(null);
+  });
+});
+
+describe('mergeLineaData — NIP y correo en comentarios distintos', () => {
+  it('completa el correo y los DNs del comentario viejo', () => {
+    expect(
+      mergeLineaData(
+        '5821 AL 09-12-26',
+        '5512345678\n5512345679\ncliente@example.com',
+      ),
+    ).toBe('5512345678\n5512345679\n5821\ncliente@example.com');
+  });
+
+  it('el comentario nuevo manda: no pisa el correo con el viejo', () => {
+    expect(
+      mergeLineaData(
+        '5512222222\n5678\nnuevo@example.com',
+        '5511111111\n1234\nviejo@example.com',
+      ),
+    ).toBe('5512222222\n5678\nnuevo@example.com');
+  });
+
+  it('no duplica datos que ya están', () => {
+    expect(
+      mergeLineaData('5512345678\n5821', '5512345678\n5821\ncliente@example.com'),
+    ).toBe('5512345678\n5821\ncliente@example.com');
   });
 });
 
@@ -287,6 +353,16 @@ describe('parseComments — de abajo hacia arriba', () => {
     );
   });
 
+  it('junta el NIP de un comentario con el correo de otro', () => {
+    const result = parseComments([
+      '5512345678\n5512345679\ncliente@example.com',
+      '5821 AL 09-12-26',
+    ]);
+    expect(result.found.linea).toBe(
+      '5512345678\n5512345679\n5821\ncliente@example.com',
+    );
+  });
+
   it('acumula los cuatro tipos de comentario', () => {
     const result = parseComments([
       CURP_COMMENT,
@@ -322,15 +398,28 @@ describe('parseComments — de abajo hacia arriba', () => {
 });
 
 describe('isTargetMet', () => {
+  // La línea cuenta como completa recién con correo: el NIP puede venir en un
+  // comentario distinto y el correo seguir más arriba en el hilo.
+  const LINEA = '5512345678\n1234\ncliente@example.com';
+
+  it('no da la línea por completa si sólo hay NIP', () => {
+    expect(
+      isTargetMet(
+        { curp: 'x', linea: '5821', direccion: 'x', cac: '', eid: '1' },
+        'POS_ESIM',
+      ),
+    ).toBe(false);
+  });
+
   it('POS_ESIM pide CURP, línea, dirección y EID', () => {
-    const base = { curp: 'x', linea: 'x', direccion: 'x', cac: '', eid: '' };
+    const base = { curp: 'x', linea: LINEA, direccion: 'x', cac: '', eid: '' };
     expect(isTargetMet(base, 'POS_ESIM')).toBe(false);
     expect(isTargetMet({ ...base, eid: '1' }, 'POS_ESIM')).toBe(true);
     expect(isTargetMet({ ...base, cac: '1' }, 'POS_ESIM')).toBe(false);
   });
 
   it('POS_CAC pide CAC en vez de EID', () => {
-    const base = { curp: 'x', linea: 'x', direccion: 'x', cac: '', eid: '' };
+    const base = { curp: 'x', linea: LINEA, direccion: 'x', cac: '', eid: '' };
     expect(isTargetMet({ ...base, eid: '1' }, 'POS_CAC')).toBe(false);
     expect(isTargetMet({ ...base, cac: '1' }, 'POS_CAC')).toBe(true);
   });
@@ -338,14 +427,14 @@ describe('isTargetMet', () => {
   it('PREPAGO no pide dirección', () => {
     expect(
       isTargetMet(
-        { curp: 'x', linea: 'x', direccion: '', cac: '1', eid: '' },
+        { curp: 'x', linea: LINEA, direccion: '', cac: '1', eid: '' },
         'PREPAGO',
       ),
     ).toBe(true);
   });
 
   it('ADIC_CAC pide CURP, línea y CAC', () => {
-    const base = { curp: '', linea: 'x', direccion: '', cac: '1', eid: '' };
+    const base = { curp: '', linea: LINEA, direccion: '', cac: '1', eid: '' };
     expect(isTargetMet(base, 'ADIC_CAC')).toBe(false);
     expect(isTargetMet({ ...base, curp: 'x' }, 'ADIC_CAC')).toBe(true);
   });
@@ -353,13 +442,13 @@ describe('isTargetMet', () => {
   it('sin producto conocido pide todo (CAC o EID)', () => {
     expect(
       isTargetMet(
-        { curp: 'x', linea: 'x', direccion: 'x', cac: '', eid: '' },
+        { curp: 'x', linea: LINEA, direccion: 'x', cac: '', eid: '' },
         '',
       ),
     ).toBe(false);
     expect(
       isTargetMet(
-        { curp: 'x', linea: 'x', direccion: 'x', cac: '', eid: '1' },
+        { curp: 'x', linea: LINEA, direccion: 'x', cac: '', eid: '1' },
         '',
       ),
     ).toBe(true);
@@ -501,10 +590,12 @@ describe('correos recortados — DOM', () => {
   });
 });
 
-describe('detectRespondData — Contact details se hidrata en dos tiempos', () => {
+describe('detectRespondData — Contact details', () => {
   // El ID y el teléfono se renderizan antes que los campos personalizados.
   // Leer apenas existe el drawer dejaba el plan vacío hasta recargar respond.
-  function makeFieldBlock({ caption = '', value = '', phone } = {}) {
+  // Además, respond puede mostrar Producto como input (Vuetify): el valor vive
+  // en `input.value` y no en `txt-body`.
+  function makeFieldBlock({ caption = '', value = '', phone, inputValue } = {}) {
     const state = { caption, value };
     return {
       set(next) {
@@ -516,6 +607,9 @@ describe('detectRespondData — Contact details se hidrata en dos tiempos', () =
       querySelector(selector) {
         if (selector === '[class*="txt-caption"]' && state.caption) {
           return { innerText: state.caption, contains: () => false };
+        }
+        if (selector === 'input, textarea' && inputValue !== undefined) {
+          return { value: inputValue, getAttribute: () => null };
         }
         if (selector === 'input' && phone !== undefined) {
           return { value: phone };
@@ -575,6 +669,37 @@ describe('detectRespondData — Contact details se hidrata en dos tiempos', () =
       expect(result.meta.missing).not.toContain('plan');
     } finally {
       clearTimeout(timer);
+      globalThis.document = previousDocument;
+      globalThis.location = previousLocation;
+    }
+  });
+
+  it('lee el plan cuando Producto se renderiza como input (Vuetify)', async () => {
+    // Caso real: el campo está en modo edición y el valor vive en
+    // `input.value` ("nueva 11 eSIM"); no hay ningún `txt-body` con el dato.
+    const phone = makeFieldBlock({
+      caption: 'Phone number',
+      phone: '+525586861648',
+    });
+    const product = makeFieldBlock({
+      caption: '🛒​Producto',
+      inputValue: 'nueva 11 eSIM',
+    });
+    const doc = makeDocument([phone, product]);
+
+    const previousDocument = globalThis.document;
+    const previousLocation = globalThis.location;
+    globalThis.document = doc;
+    globalThis.location = { href: 'https://app.respond.io/inbox/597408529' };
+
+    try {
+      const result = await detectRespondData();
+
+      expect(result.ok).toBe(true);
+      expect(result.data.plan).toBe('11');
+      expect(result.meta.productText).toBe('nueva 11 eSIM');
+      expect(result.meta.missing).not.toContain('plan');
+    } finally {
       globalThis.document = previousDocument;
       globalThis.location = previousLocation;
     }

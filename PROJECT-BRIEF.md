@@ -373,31 +373,43 @@ listado de faltantes con etiquetas humanas (`Plan`, `DN a portar`, `EID`, …).
 
 ---
 
-## 7. Etiquetas (dos catálogos distintos)
+## 7. Etiquetas vs. canal (dos campos distintos)
 
-Hay **tres** cosas que se llaman "etiqueta" y no son intercambiables:
+Son **dos campos distintos** del form, con catálogos distintos. Vocabulario:
 
-| Pieza | Dónde vive | Cantidad | Destino |
-|-------|-----------|----------|---------|
-| Checkboxes frecuentes | `CONTACT_TAGS` | 2 | Casillas "Etiquetas del contacto" (Pág 1) |
-| Dropdown del panel | `CONTACT_TAG_OPTIONS` | 44 | Dropdown "¿Línea telefónica a la que se comunica?" (Pág 1) |
-| Catálogo real del form | `FORM_TAGS` | 90 | Referencia de lo que existe en las casillas |
+| Término | Pieza | Dónde vive | Cantidad | Destino |
+|---------|-------|-----------|----------|---------|
+| **Etiquetas** (casillas) | Casillas fijas | `QUICK_TAGS` | 2 | Casillas "Etiquetas del contacto" (Pág 1) |
+| **Etiquetas** (casillas) | Catálogo de referencia | `TAG_CATALOG` | 92 | Referencia (88 casillas + 4 solo canal) |
+| **Canal** | Dropdown del panel | `CHANNEL_OPTIONS` | 65 | Dropdown "¿Línea telefónica a la que se comunica?" (Pág 1) |
+| **Canal** | Catálogo real del form | `CHANNEL_FORM` (test) | 65 | Referencia de las opciones del dropdown |
 
 Reglas:
 
-- Los **checkboxes** son `Reapertura` y `Prospección IA`. Están disponibles en
-  todos los productos y no son obligatorios.
-- El **dropdown** deja elegir **una sola** etiqueta (o ninguna). El valor vacío
-  es "sin etiqueta adicional".
-- Las 44 opciones del dropdown existen **también** entre las 90 casillas del
-  form, pero las 90 no están todas en el panel.
-- Las casillas y el dropdown del form son **campos diferentes**, pero la
-  etiqueta del dropdown se selecciona en **los dos**: viaja dentro de
-  `etiquetas` (casillas) y además en `etiquetaDropdown` (dropdown). El form la
-  pide dos veces.
+- Las **casillas** fijas son `Reapertura` y `Prospección IA` (las dos del panel).
+  Están disponibles en todos los productos y no son obligatorias **en el
+  panel**; la pregunta del form sí es obligatoria, así que hay que marcar al
+  menos una etiqueta para poder enviar.
+- Al **Detectar de Respond**, las etiquetas del chat que son casillas del form
+  (`CHECKBOX_TAGS`, 88) se marcan también: las dos fijas en sus checkboxes y el
+  resto en `detectedTags` (se manda a las casillas del form y se lista bajo el
+  dropdown). La comparación es **exacta**: mayúsculas y minúsculas importan, y
+  un tag que no está en el catálogo (ej. `tagrandom1234`) se ignora. Las 4
+  etiquetas que solo existen en el canal no se mandan a las casillas.
+- El **canal** (dropdown) deja elegir **uno solo** (o ninguno). El valor vacío
+  es "ningún canal". Se cachea en `input_cache_canal` (la clave legacy
+  `input_cache_etiqueta_extra` se migra sola).
+- El panel ofrece las 65 del canal: 61 también son casillas y 4
+  (`Abandono Google`, `Abandono Meta`, `Convertia Google eSIM`,
+  `reapertura_IA_VOZ`) solo existen en el canal. Las 88 casillas no están
+  todas en el panel.
+- Las casillas y el dropdown del form son **campos diferentes**, pero el canal
+  se selecciona en **los dos**: viaja dentro de `etiquetas` (casillas) y además
+  en `canal` (dropdown). El form lo pide dos veces.
 - El catálogo del dropdown del form (65 opciones) es distinto del de las
-  casillas (90). Dos etiquetas están en el dropdown del form y no en las
-  casillas: `Convertia Google eSIM` y `reapertura_IA_VOZ`.
+  casillas (88). Cuatro etiquetas están en el dropdown del form y no en las
+  casillas: `Abandono Google`, `Abandono Meta`, `Convertia Google eSIM` y
+  `reapertura_IA_VOZ`.
 - **`Reapertura` a secas ≠ `Reapertura_Caido`, `Reapertura_Nip`, etc.** Son
   etiquetas distintas en el form; la simple es la que se usa siempre.
 - **`Reaperturas META` y `Reaperturas GOOGLE`** (plural) también son distintas
@@ -575,8 +587,8 @@ Tres páginas. Cada botón del panel rellena **una** página de la pestaña acti
 | **E-mail** | `email` |
 | **id lead** | `chatId` |
 | **dn con el que se comunica** | `dnChat` (`+52…`) |
-| **Etiquetas del contacto** (casillas) | cada etiqueta de `etiquetas` (incluye la del dropdown) |
-| Dropdown **¿Línea telefónica a la que se comunica?** | `etiquetaDropdown` (coincidencia exacta; la misma etiqueta que va en las casillas) |
+| **Etiquetas del contacto** (casillas) | cada etiqueta de `etiquetas` (incluye el canal) |
+| Dropdown **¿Línea telefónica a la que se comunica?** | `canal` (coincidencia exacta; la misma etiqueta que va en las casillas) |
 
 ### Página 2 — forma de envío
 
@@ -711,9 +723,10 @@ Días sin FVC cargados actualmente (temporales):
    eSIM.
 8. **La FVC no es la fecha de hoy**: es el día siguiente hábil de la venta, con
    la regla de fin de semana y la lista de feriados.
-9. **La etiqueta del dropdown del panel NO va a las casillas del form**: va a
-   otro campo ("¿Línea telefónica a la que se comunica?"). Los dos catálogos son
-   distintos.
+9. **El canal del dropdown del panel va a DOS campos del form**: a las casillas
+   "Etiquetas del contacto" y al dropdown "¿Línea telefónica a la que se
+   comunica?". Los dos catálogos son distintos (88 vs 65), pero la misma
+   etiqueta se selecciona en ambos.
 10. **Adición toma el nombre del titular del bloque de CURP**, no del texto
     libre de la línea.
 11. **El producto "Prepago" del form** es portabilidad prepago; la línea nueva
@@ -768,8 +781,8 @@ datos en los mismos inputs de §4.
 | Chat ID | Texto `ID: <9 dígitos>` dentro de `Contact details` (fallback: URL `/inbox/<id>`) |
 | DN de chat | Input del campo `Phone Number`; se normaliza a `+52` + 10 dígitos (se descarta el `1` extra de WhatsApp: `52155…` → `+5255…`) |
 | Producto | Campo `Producto` del contact drawer. Sólo se usa para el plan |
-| Etiqueta del dropdown | Nombre del canal del composer, antes de ` - to:`. Ej. `Reaperturas GOOGLE - to: 521…` → `Reaperturas GOOGLE` |
-| Tags de las casillas | Chips de la sección `Tags`. Sólo interesan `Reapertura` y `Prospección IA` (comparación sin acentos ni mayúsculas) |
+| Canal del composer | Nombre del canal del composer, antes de ` - to:`. Ej. `Reaperturas GOOGLE - to: 521…` → `Reaperturas GOOGLE` (`channelTag` en `respond.js`) |
+| Tags de las casillas | Chips de la sección `Tags`. Se toman los que están en `CHECKBOX_TAGS` (88 casillas) con **coincidencia exacta** (mayúsculas y minúsculas incluidas): `Reapertura` y `Prospección IA` van a sus checkboxes y el resto a `detectedTags`; un tag fuera del catálogo se ignora |
 
 ### 13.2 Plan desde el texto de Producto
 
@@ -811,17 +824,27 @@ suma sin borrar lo anterior.
 
 ---
 
-## Apéndice A — Opciones del dropdown del panel (44)
+## Apéndice A — Opciones del canal en el panel (65)
+
+Las 65 del dropdown del form, que es el catálogo completo.
 
 ```
 Abandono Google
 Abandono Meta
 Adición Pospago
+ADQUISITION
+ADQUISITION B Pospago
+ADQUISITION Pospago
+Afiliado ActualS 4
 AI Pospago
+Amazon
 BOTÓN FLOTANTE ESIM
 Competitors Pospago Integral
 Competitors V2
+Concentra 5
+Convertia Google eSIM
 Dayparting Pospago Integral
+DIBBI-Meta
 DN BOTÓN FLOTANTE
 DN PMAX
 DN SEM - 1
@@ -844,27 +867,38 @@ GOOGLE EXACTA ABT PB
 GOOGLE EXACTA RMKT PB
 GOOGLE MOVISTAR ABT BRAND
 GOOGLE MOVISTAR RMKT BRAND
+Google plan 16
+Google Plan 20
+Google Plan 30
 GOOGLE PMAX
 Google RMK Pro 11
+HAVAS
 LKL WSP Pospago Integral
+Meta plan 16
+Meta Pospago Dispositivo
 NUEVO - MOVISTAR RMKT BRND
+Nuevo SEM - 4
+Orgánico META pospago
 Orgánico PosPago
+Orgánico PosPago Pop up
 Piloto CAPI B Integral
 Plan Pro 13 RMK
+Prepago Google
+Prepago Mailing
 Prepago Organico
 Prospecting Pospago Integral
+reapertura_IA_VOZ
 Reaperturas GOOGLE
 Reaperturas META
+RMK Pospago
 Telefónica
 TREBBEL
 Volumen Pospago Integral
 ```
 
-## Apéndice B — Catálogo completo de casillas del form (90)
+## Apéndice B — Catálogo completo de casillas del form (88)
 
 ```
-Abandono Google
-Abandono Meta
 Adición Pospago
 ADQUISITION
 ADQUISITION B Pospago

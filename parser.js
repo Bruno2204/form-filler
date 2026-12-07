@@ -16,15 +16,63 @@ function isEsimProduct(productKey) {
   return ['POS_ESIM', 'LN_ESIM', 'PRE_ESIM'].includes(productKey);
 }
 
-// Formatea el DN del chat conservando el prefijo +52
+// Dígitos de un teléfono (sin espacios, guiones ni paréntesis).
+function phoneDigits(phoneStr) {
+  return String(phoneStr || '').replace(/\D/g, '');
+}
+
+// ¿El teléfono es internacional (no mexicano)?
+//
+// Los números mexicanos se manejan como 10 dígitos nacionales; el resto
+// conserva su lada completa. La señal fuerte es un "+" que no sea +52. Sin
+// "+", un número que no encaja en los formatos mexicanos (10 dígitos o 52 +
+// 10, más el 521 legado de WhatsApp) se toma como internacional.
+function isForeignPhone(phoneStr) {
+  const trimmed = String(phoneStr || '').trim();
+  const digits = phoneDigits(trimmed);
+  if (!digits) return false;
+  if (trimmed.startsWith('+')) return !digits.startsWith('52');
+  if (digits.startsWith('52')) return false;
+  return digits.length > 10;
+}
+
+// Formatea el DN del chat. El DN siempre trae lada (+xx): si viene con "+",
+// esa lada es la que manda y no se adivina ni se pasa a +52. La única
+// excepción es +521 (el "1" legado de WhatsApp en México), que se reduce a
+// +52 + 10 dígitos. Sin "+", un número mexicano de 10 dígitos se completa con
+// +52.
 function formatDnChat(phoneStr) {
   if (!phoneStr) return '';
   const trimmed = phoneStr.trim();
-  if (trimmed.startsWith('+52')) return trimmed;
-  const digits = trimmed.replace(/\D/g, '');
-  if (digits.startsWith('52') && digits.length >= 12) return '+' + digits;
-  if (digits.length === 10) return '+52' + digits;
-  return trimmed.startsWith('+') ? trimmed : '+52' + digits;
+  const digits = phoneDigits(trimmed);
+  if (!digits) return '';
+
+  const hasPlus = trimmed.startsWith('+');
+  // +52 (y +521) son México; cualquier otra lada explícita se respeta entera.
+  // Sin "+", un número de más de 10 dígitos tampoco es nacional: se conserva.
+  if (!digits.startsWith('52') && (hasPlus || digits.length > 10)) {
+    return '+' + digits;
+  }
+
+  // WhatsApp mexicano legado: 521 + 10 dígitos → 52 + 10 dígitos.
+  let mexican = digits;
+  if (mexican.startsWith('521') && mexican.length > 12) {
+    mexican = '52' + mexican.slice(3);
+  } else if (mexican.startsWith('52') && mexican.length > 12) {
+    mexican = mexican.slice(0, 2) + mexican.slice(3);
+  }
+  // La lada 52 ya viene en el número: no se vuelve a anteponer.
+  if (mexican.startsWith('52')) return '+' + mexican;
+  return '+52' + mexican;
+}
+
+// DN de contacto: los mexicanos viajan como 10 dígitos (sin lada) y los
+// internacionales completos, con "+" y su lada (+19052439316).
+function formatContactPhone(phoneStr) {
+  if (!phoneStr) return '';
+  const dn = formatDnChat(phoneStr);
+  if (dn.startsWith('+52')) return dn.slice(3);
+  return dn;
 }
 
 // ─── CORREO ─────────────────────────────────────────────────────────────────
@@ -210,7 +258,8 @@ function formatPlanForOutput(plan) {
   return trimmed.replace(PLAN_PREFIX, '').trim() || trimmed;
 }
 
-// Procesa el textarea de chat: ID, DN (+52), EID (solo ESIM, 5 dígitos)
+// Procesa el textarea de chat: ID, DN (+52 si es mexicano; lada completa si
+// es internacional) y EID (solo ESIM, 5 dígitos)
 function parseChatField(text, productKey) {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   const res = { chatId: '', dnChat: '', eid: '', eidValid: true };
@@ -257,7 +306,8 @@ function parseLineaField(text, productKey) {
 
     // 3. Identificar si es un número de teléfono móvil / fijo (habitualmente entre 8 y 15 dígitos)
     if (cleaned.length >= 8 && cleaned.length <= 15 && /^\d+$/.test(cleaned)) {
-      phones.push(cleaned);
+      // Los internacionales conservan su lada completa, con "+".
+      phones.push(isForeignPhone(line) ? '+' + phoneDigits(line) : cleaned);
       return;
     }
 
@@ -356,7 +406,7 @@ function parseData(raw, productKey, lineaRawText = '', cacRawText = '', direccio
     dnChat: dnChatOverride = '',
     eid: eidOverride = '',
     etiquetas: etiquetasOverride = [],
-    etiquetaDropdown: etiquetaDropdownOverride = '',
+    canal: canalOverride = '',
   } = fieldOverrides;
   const get = (key) => {
     const match = raw.match(new RegExp(key + '(?:[ \\t]*:[ \\t]*|[ \\t]+)(.+)', 'i'));
@@ -411,7 +461,7 @@ function parseData(raw, productKey, lineaRawText = '', cacRawText = '', direccio
 
   const lineaNuevaProductos = ['LN_ESIM', 'LN_CAC', 'PRE_ESIM'].includes(productKey);
   const dnContactoCalc = lineaData.dnContacto
-    || (lineaNuevaProductos ? cleanPhone(dnChat) : '')
+    || (lineaNuevaProductos ? formatContactPhone(dnChat) : '')
     || cleanPhone(get('DN CONTACTO'));
 
   // El correo se normaliza (minúsculas, sin acentos, con ñ) y se valida:
@@ -469,13 +519,14 @@ function parseData(raw, productKey, lineaRawText = '', cacRawText = '', direccio
     etiquetas: Array.isArray(etiquetasOverride)
       ? etiquetasOverride.filter((tag) => typeof tag === 'string' && tag.trim() !== '')
       : [],
-    // La etiqueta que el operador eligió en el dropdown del panel. Viaja
-    // APARTE de `etiquetas` porque el form la recibe en un dropdown
+    // El CANAL que el operador eligió en el dropdown del panel. Viaja
+    // APARTE de `etiquetas` porque el form lo recibe en un dropdown
     // distinto ("¿Línea telefónica a la que se comunica?"), no en las
-    // casillas de "Etiquetas del contacto".
-    etiquetaDropdown:
-      typeof etiquetaDropdownOverride === 'string'
-        ? etiquetaDropdownOverride.trim()
+    // casillas de "Etiquetas del contacto". La misma etiqueta se manda a
+    // los dos campos a propósito (ver getSelectedTags en popup.js).
+    canal:
+      typeof canalOverride === 'string'
+        ? canalOverride.trim()
         : '',
   };
 }
@@ -485,7 +536,9 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     cleanPhone,
     isEsimProduct,
+    isForeignPhone,
     formatDnChat,
+    formatContactPhone,
     stripDiacritics,
     getInvalidEmailChars,
     normalizeEmail,

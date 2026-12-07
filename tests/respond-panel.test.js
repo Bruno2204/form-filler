@@ -235,7 +235,7 @@ function detectedData(overrides = {}) {
     productText: 'porta pro 13 esim',
     tags: ['Reapertura', 'Prospección IA'],
     tagsFound: true,
-    dropdownTag: 'Reaperturas GOOGLE',
+    channelTag: 'Reaperturas GOOGLE',
     curp: 'CURP: AOGN990212MMCRRN08',
     linea: '5512345678\n1234\ncliente@example.com',
     direccion: 'calle marte\n12345\ncolonia copada',
@@ -287,7 +287,7 @@ describe('Detectar de Respond', () => {
     expect(el('input-eid').value).toBe('');
   });
 
-  it('marca Reapertura y Prospección IA y elige la etiqueta del dropdown', async () => {
+  it('marca Reapertura y Prospección IA y elige el canal del composer', async () => {
     chromeState.tabs = [respondTab()];
     chromeState.result = detectedResult();
 
@@ -295,18 +295,90 @@ describe('Detectar de Respond', () => {
 
     expect(el('input-etiqueta-reapertura').checked).toBe(true);
     expect(el('input-etiqueta-prospeccion-ia').checked).toBe(true);
-    expect(el('select-etiqueta').value).toBe('Reaperturas GOOGLE');
+    expect(el('select-canal').value).toBe('Reaperturas GOOGLE');
   });
 
-  it('la etiqueta del dropdown también va a las casillas (se selecciona dos veces)', () => {
+  it('el canal también va a las casillas (se selecciona dos veces)', () => {
     el('input-etiqueta-reapertura').checked = true;
     el('input-etiqueta-prospeccion-ia').checked = false;
-    el('select-etiqueta').value = 'Reaperturas GOOGLE';
+    el('select-canal').value = 'Reaperturas GOOGLE';
 
     expect(popupModule.getSelectedTags()).toEqual([
       'Reapertura',
       'Reaperturas GOOGLE',
     ]);
+  });
+
+  it('marca también las etiquetas del chat que están en el catálogo', async () => {
+    chromeState.tabs = [respondTab()];
+    chromeState.result = detectedResult({
+      tags: ['Reapertura', 'Prospección IA', 'CCN 3'],
+      channelTag: '',
+    });
+
+    await clickDetect();
+
+    expect(el('input-etiqueta-reapertura').checked).toBe(true);
+    expect(el('input-etiqueta-prospeccion-ia').checked).toBe(true);
+    expect(popupModule.getSelectedTags()).toEqual([
+      'Reapertura',
+      'Prospección IA',
+      'CCN 3',
+    ]);
+    expect(el('detected-tags').textContent).toBe('Del chat: CCN 3');
+  });
+
+  it('ignora los tags del chat que no están en el catálogo', async () => {
+    chromeState.tabs = [respondTab()];
+    chromeState.result = detectedResult({
+      tags: ['tagrandom1234', 'Reapertura'],
+      channelTag: '',
+    });
+
+    await clickDetect();
+
+    expect(popupModule.getSelectedTags()).toEqual(['Reapertura']);
+    expect(el('detected-tags').textContent).toBe('');
+  });
+
+  it('la coincidencia es EXACTA: mayúsculas y minúsculas importan', async () => {
+    chromeState.tabs = [respondTab()];
+    chromeState.result = detectedResult({
+      tags: ['reapertura', 'prospeccion ia', 'ccn 3'],
+      channelTag: '',
+    });
+
+    await clickDetect();
+
+    expect(el('input-etiqueta-reapertura').checked).toBe(false);
+    expect(el('input-etiqueta-prospeccion-ia').checked).toBe(false);
+    expect(popupModule.getSelectedTags()).toEqual([]);
+  });
+
+  it('no manda a las casillas un tag que solo existe en el canal', async () => {
+    chromeState.tabs = [respondTab()];
+    chromeState.result = detectedResult({
+      tags: ['Abandono Google', 'Reapertura'],
+      channelTag: '',
+    });
+
+    await clickDetect();
+
+    expect(popupModule.getSelectedTags()).toEqual(['Reapertura']);
+    expect(el('detected-tags').textContent).toBe('');
+  });
+
+  it('Limpiar borra las etiquetas extra detectadas', async () => {
+    chromeState.tabs = [respondTab()];
+    chromeState.result = detectedResult({ tags: ['CCN 3'], channelTag: '' });
+
+    await clickDetect();
+    expect(popupModule.getSelectedTags()).toContain('CCN 3');
+
+    el('btnClear').fire('click');
+
+    expect(popupModule.getSelectedTags()).toEqual([]);
+    expect(el('detected-tags').textContent).toBe('');
   });
 
   it('avisa qué falta según el producto activo', async () => {
@@ -366,15 +438,15 @@ describe('Detectar de Respond', () => {
     );
   });
 
-  it('avisa si el dropdown detectado no está en el catálogo del panel', async () => {
+  it('avisa si el canal detectado no está en el catálogo del panel', async () => {
     chromeState.tabs = [respondTab()];
-    chromeState.result = detectedResult({ dropdownTag: 'Etiqueta Rara' });
+    chromeState.result = detectedResult({ channelTag: 'Etiqueta Rara' });
 
     await clickDetect();
 
     expect(el('detect-info').textContent).toContain(
       'no está en el dropdown del panel',
     );
-    expect(el('select-etiqueta').value).toBe('');
+    expect(el('select-canal').value).toBe('');
   });
 });
